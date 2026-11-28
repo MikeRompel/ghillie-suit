@@ -1268,7 +1268,13 @@ export const register: Register = on => {
       // Calm keeps the app's own, quieter spinner.
       return look.svg === undefined || active.prefs.calm !== null
         ? next(e)
-        : desktopSpinnerRow(look, look.svg, e.props.mode, e.props.message ?? e.props.word)
+        : desktopSpinnerRow(
+            look,
+            look.svg,
+            e.props.mode,
+            // Ghillie Suit: a skin that asks for it shows its own word where the step has no description.
+            e.props.message ?? (active.skin.desktopWords && active.prefs.words !== 'claude' ? (pick(active.skin.spinner, e.props.word) ?? e.props.word) : e.props.word),
+          )
     }
 
     // words claude keeps Claude Code's own word, whatever the skin says.

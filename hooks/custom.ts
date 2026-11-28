@@ -45,7 +45,7 @@ export type Customs = Readonly<Record<string, CustomSkin>>
 
 const HEX = /^#[0-9a-f]{6}$/i
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
-const MAX_WORDS = 12
+const MAX_WORDS = 200
 const MAX_WORD = 24
 
 const builtIn = (name: string): Skin | undefined => SKINS.find(skin => skin.name === name)
@@ -77,6 +77,7 @@ export function resolveSkin(name: string, custom: Customs): Skin | undefined {
     spinner: made.spinner.length > 0 ? made.spinner : base.spinner,
     done: made.done.length > 0 ? made.done : base.done,
     ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),
+    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),
   }
 }
 

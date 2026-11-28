@@ -25,8 +25,8 @@ export const DESIGN_TOOL = {
       label: { type: 'string' },
       base: { type: 'string', enum: SKINS.map(skin => skin.name) },
       palette: { type: 'object', additionalProperties: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } },
-      spinner: { type: 'array', items: { type: 'string' }, maxItems: 12 },
-      done: { type: 'array', items: { type: 'string' }, maxItems: 12 },
+      spinner: { type: 'array', items: { type: 'string' }, maxItems: 200 },
+      done: { type: 'array', items: { type: 'string' }, maxItems: 200 },
       apply: { type: 'boolean' },
       settings: {
         type: 'object',
