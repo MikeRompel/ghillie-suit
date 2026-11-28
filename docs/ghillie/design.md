@@ -242,6 +242,36 @@ different accent palette.
   Bar colours rotate orchid `#da70d6`, purple `#a855f7`, blue `#7aa2ff`. A per-model weekly bar is not possible:
   the engine reports only the 5-hour and 7-day windows to mods.
 
+## Colour rules (Mike, 2026-11-28)
+
+These bind every colour either mod draws, and every skin we ship.
+
+- **Status colours are reserved.** Red, red-orange, orange, yellow-orange, yellow, yellow-green and green mean a
+  status and nothing else: **green** success, **yellow** a warning (it went on, with an error or caution),
+  **orange** needs input (it stopped for information, not on an error), **red** an error. **Pink** may mark a
+  partial failure. A failed run is red wherever it is drawn.
+- **Everything else is cool.** Charts, bars, indicators and tool-kind accents use blue-green, blue, blue-violet and
+  violet and their tints, plus hot pink. Not red-violet itself.
+- **Tints carry amounts.** A second quantity on the same mark, such as what a cold send adds to a usage bar, is a
+  lighter tint of that mark's own colour, never a status colour.
+
+Applied so far:
+
+- plan-tax bars rotate orchid `#da70d6`, purple `#a855f7`, blue `#7aa2ff`, blue-green `#66b8b0`, periwinkle
+  `#8892cd`, hot pink `#e876a0`; the cold segment is the bar colour tinted halfway to white; the context bar turns
+  yellow `#facc15` at 80 % and red `#f87171` at 90 %; the sparkline is orchid.
+- `ii-board`: accent and Read blue `#7aa2ff`, Edit and Write periwinkle `#8892cd`, shell hot pink `#e876a0`,
+  search violet tint `#b794f6`, web blue-green `#66b8b0`, MCP lavender `#c4b5fd`, other slate `#94a3b8`; finished
+  green `#4ade80`, interrupted yellow `#facc15`, failed red `#f87171`; cards on plum.
+- `night-owl-plum`: Night Owl's text with its tool kinds moved onto its own cool hues (teal `#7fdbca`, blue
+  `#82aaff`, purple `#c792ea`, pink `#ff8bc0`); finished `#addb67`, interrupted yellow `#ecc48d`, failed `#ef5350`.
+- Skins has three status slots (finished, interrupted, failed). "Needs input" (orange) and "partly failed" (pink)
+  have no slot in its rows yet; adding them is a drawing change of its own, noted and not built.
+
+The band, as built: row one "Context", "Usage (5h)", "Usage (7d)" with "full in 1h20m" only when a window would
+fill before it resets (nothing otherwise), Recap, Colour, Hide in the top right; row two the prompt cache and
+Compact; row three "Last 5h", a sparkline of this session's spend in twenty 15-minute slots.
+
 ## Mike's calls before building
 
 0. **The desktop patches above:** yes to all three, some, or none.

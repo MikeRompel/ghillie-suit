@@ -25,7 +25,13 @@ Node 22+ for the scripts and their `node --test` tests.
 - Plugin name `ghillie-suit`; marketplace name `ghillie-mods`; command stays `/skin`; noun stays `$.skins`.
 - Upstream's suite must stay green after every task: `claude plugin test .` (269 tests at baseline a4cdb19).
 - Card surface: plum `#1f1630`, zebra `#180f27`. `ii-board` and `night-owl-plum` both use it.
-- plan-tax bar presets: orchid `#da70d6`, purple `#a855f7`, blue `#7aa2ff`.
+- Colour rules (design, "Colour rules"): red, orange, yellow and green families are statuses only; accents and
+  charts are cool hues, their tints and hot pink. Skin palettes, exactly:
+  - `ii-board`: user `#7aa2ff`, fg `#e6e9ef`, muted `#9aa4b5`, ok `#4ade80`, warn `#facc15`, err `#f87171`,
+    read `#7aa2ff`, write `#8892cd`, run `#e876a0`, search `#b794f6`, web `#66b8b0`, mcp `#c4b5fd`, other `#94a3b8`.
+  - `night-owl-plum`: Night Owl's palette with ok `#addb67`, warn `#ecc48d`, err `#ef5350`, read `#7fdbca`,
+    write `#82aaff`, run `#ff8bc0`, search `#c792ea`, web `#82aaff`, mcp `#7fdbca`, other `#d6deeb`.
+- plan-tax bar presets: orchid, purple, blue, blue-green, periwinkle, hot-pink (values in plan-tax's `plan.ts`).
 
 ## Rulings made before Task 1
 

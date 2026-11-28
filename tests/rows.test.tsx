@@ -13,7 +13,7 @@ import noir from '../hooks/themes/noir'
 
 const SURFACES = ['terminal', 'desktop'] as const
 
-const SITE = { plugin: 'skins', viewport: { columns: 100, rows: 30 } } as const
+const SITE = { plugin: 'ghillie-suit', viewport: { columns: 100, rows: 30 } } as const
 
 // Stands for what Claude Code would draw wherever the skin hands a row back.
 const STOCK: RenderElement = { type: 'Text', props: {}, children: ['stock row'] }
@@ -102,7 +102,7 @@ function stubEngine(on: On, own: { env?: boolean; store?: boolean; toast?: boole
 async function startDesktop($: Engine, on: On) {
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
@@ -357,7 +357,7 @@ test('the prompt outline follows muted until a skin sets border', async ($, on) 
   await runSkin($, 'gruvbox')
   expect(await outline(), 'a skin that sets no border keeps the outline in muted').toBe(gruvbox.palette.muted)
 
-  await $.tool.call({ tool: 'mcp__skins__design', action: 'save', name: 'sunset', base: 'gruvbox', palette: { border: '#ff8800' } })
+  await $.tool.call({ tool: 'mcp__ghillie-suit__design', action: 'save', name: 'sunset', base: 'gruvbox', palette: { border: '#ff8800' } })
   expect(await outline(), 'a skin that sets border draws the outline in it').toBe('#ff8800')
 })
 
@@ -662,7 +662,7 @@ test('the agent’s design tool saves a skin and it applies at once', async ($, 
   stubEngine(on)
 
   const out = await $.tool.call({
-    tool: 'mcp__skins__design',
+    tool: 'mcp__ghillie-suit__design',
     action: 'save',
     name: 'sunset',
     base: 'gruvbox',
@@ -673,7 +673,7 @@ test('the agent’s design tool saves a skin and it applies at once', async ($, 
   const row = await $.ui.mount(toolUse(call('Bash', { command: 'ls' })))
   expect(spanColor(await row.find({ type: 'Text', text: /Bash/ }), 'Bash')).toBe('#ff8800')
 
-  const refused = await $.tool.call({ tool: 'mcp__skins__design', action: 'save', name: 'dracula' })
+  const refused = await $.tool.call({ tool: 'mcp__ghillie-suit__design', action: 'save', name: 'dracula' })
   expect(refused.deny).toContain('built-in')
 })
 
@@ -1116,7 +1116,7 @@ test('the band offers Compact, nudges at 70% context, and compacts on a press', 
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, percent: 85 }, rateLimits: [] } }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
 
@@ -1250,7 +1250,7 @@ test('on a light Claude Code theme the skin draws dark text for a light backgrou
   on('config.list', () => ({ value: [{ key: 'theme', label: 'Theme', kind: 'enum', value: 'light', provider: { kind: 'engine' }, isLocked: false }] as never }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
 
@@ -1319,7 +1319,7 @@ test('an auto theme follows the system, and SKINS_THEME overrides the setting', 
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: 'The domain/default pair does not exist' } as never }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
   const light = await $.ui.mount(toolUse(call('Bash', { command: 'ls' })))
@@ -1339,7 +1339,7 @@ test('SKINS_THEME still decides when an organization policy keeps the theme sett
   })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
   const row = await $.ui.mount(toolUse(call('Bash', { command: 'ls' })))
@@ -1353,7 +1353,7 @@ test('a theme set mid-session is drawn at once, though the settings list still h
   on('config.set', ($, e) => ({ value: e.value }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
   await $.config.set({ key: 'theme', value: 'dark' } as never)
@@ -1373,7 +1373,7 @@ test('an auto theme follows the system when it changes mid-session', async ($, o
   }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
 
   await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
   const before = await $.ui.mount(toolUse(call('Bash', { command: 'ls' })))
@@ -1396,7 +1396,7 @@ test('/skin pin keeps a look to this folder, /skin unpin returns to the default'
   })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
 
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -1427,7 +1427,7 @@ test('the first row of a new session loads the saved prefs again, without classi
   on('session.id', () => ({ value: session }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
   const note = { message: { type: 'user', content: [{ type: 'text', text: 'hi' }] } } as never
 
@@ -1497,7 +1497,7 @@ test('/resume loads the saved prefs from the hook session id, before any row is 
   on('session.id', () => ({ value: 's1' }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
   on('classic.SessionStart', () => ({}) as never)
 
@@ -1608,7 +1608,7 @@ test('a session start says when a newer release is out, at most once a day', asy
   })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
 
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -1631,7 +1631,7 @@ test('a session start waits for the design tool to be listed, so the first turn 
     await clock.sleep(200)
     order.push('listed')
 
-    return { value: { tool: 'mcp__skins__design' } }
+    return { value: { tool: 'mcp__ghillie-suit__design' } }
   })
   on('config.list', () => ({ value: [] }))
 
@@ -1656,7 +1656,7 @@ test('a session start waits at most a second for a design tool that is never lis
     registered.push(e)
 
     return new Promise<{ value: { tool: string } }>(resolve => {
-      listed = () => resolve({ value: { tool: 'mcp__skins__design' } })
+      listed = () => resolve({ value: { tool: 'mcp__ghillie-suit__design' } })
     })
   })
   on('config.list', () => ({ value: [] }))

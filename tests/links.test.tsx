@@ -9,7 +9,7 @@ import noir from '../hooks/themes/noir'
 
 // Links, this turn's files, copy controls and folding.
 
-const SITE = { plugin: 'skins', viewport: { columns: 100, rows: 30 } } as const
+const SITE = { plugin: 'ghillie-suit', viewport: { columns: 100, rows: 30 } } as const
 const STOCK: RenderElement = { type: 'Text', props: {}, children: ['stock row'] }
 
 function stub(on: On, env: Record<string, string> = {}, copied: string[] = []) {
@@ -28,7 +28,7 @@ function stub(on: On, env: Record<string, string> = {}, copied: string[] = []) {
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, percent: 42 }, rateLimits: [] } }))
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: { command: 'skin' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__skins__design' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
   on('config.list', () => ({ value: [] }))
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('ui.render', () => STOCK)

@@ -153,7 +153,7 @@ test('shell output picks out failures, warnings, passes, paths and numbers', () 
   expect(roles('C:\\Users\\me\\a.ps1')).toEqual({ 'C:\\Users\\me\\a.ps1': 'property' })
 })
 
-const SITE = { plugin: 'skins', viewport: { columns: 100, rows: 30 } } as const
+const SITE = { plugin: 'ghillie-suit', viewport: { columns: 100, rows: 30 } } as const
 const STOCK: RenderElement = { type: 'Text', props: {}, children: ['stock row'] }
 
 function stub(on: On) {

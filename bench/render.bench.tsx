@@ -14,7 +14,7 @@ declare const console: { log: (...values: unknown[]) => void }
 const SURFACES = ['terminal', 'desktop'] as const
 type Surface = (typeof SURFACES)[number]
 
-const SITE = { plugin: 'skins', viewport: { columns: 100, rows: 40 } } as const
+const SITE = { plugin: 'ghillie-suit', viewport: { columns: 100, rows: 40 } } as const
 const STOCK: RenderElement = { type: 'Text', props: {}, children: ['stock row'] }
 const WARMUP = 10
 const RUNS = 100
