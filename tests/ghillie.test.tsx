@@ -133,29 +133,45 @@ test('on the desktop our skins put their word beside the spinner; a step’s own
   stubEngine(on)
   await startDesktop($, on)
 
-  const spinner = (message: string | null, requestId: string) =>
-    ({ ...SITE, surface: 'desktop', component: 'Spinner', requestId, props: { word: 'Sauteing', message, suffix: '…', mode: 'responding' } }) as const
-  const ours = pick(SPINNER, 'Sauteing') ?? ''
-  expect(ours).not.toBe('')
+  // On the desktop the engine's `word` is the step's own description, or `Working` while the row has nothing to
+  // say. Only that bare `Working` is ours to replace.
+  const spinner = (word: string, requestId: string, message: string | null = null) =>
+    ({ ...SITE, surface: 'desktop', component: 'Spinner', requestId, props: { word, message, suffix: '…', mode: 'responding' } }) as const
+  const textsOf = async (ui: { findAll: (q: { type: string }) => Promise<unknown> }) =>
+    ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(node => node.text ?? '')
 
   // An upstream skin keeps the app's own word, as upstream draws it.
   await runSkin($, 'gruvbox')
-  const stock = await $.ui.mount(spinner(null, 's0'))
-  expect(await stock.find({ type: 'Text', text: 'Sauteing' })).toBeDefined()
+  const stock = await $.ui.mount(spinner('Working', 's0'))
+  expect(await textsOf(stock)).toContain('Working')
   await stock.unmount()
 
   await runSkin($, 'ii-board')
-  const bare = await $.ui.mount(spinner(null, 's1'))
-  expect(await bare.find({ type: 'Text', text: ours })).toBeDefined()
-  expect(await bare.find({ type: 'Text', text: 'Sauteing' })).toBeUndefined()
+  const bare = await $.ui.mount(spinner('Working', 's1'))
+  const drawn = await textsOf(bare)
+  expect(drawn).not.toContain('Working')
+  expect(drawn.some(text => SPINNER.includes(text)), `one of our words, got ${JSON.stringify(drawn)}`).toBe(true)
   await bare.unmount()
 
+  // A step that says what it is doing keeps saying it.
   const described = await $.ui.mount(spinner('Creating notes.md', 's2'))
-  expect(await described.find({ type: 'Text', text: 'Creating notes.md' })).toBeDefined()
+  expect(await textsOf(described)).toContain('Creating notes.md')
   await described.unmount()
 
+  // A state's own message still overrides everything.
+  const overridden = await $.ui.mount(spinner('Working', 's3', 'Compacting conversation'))
+  expect(await textsOf(overridden)).toContain('Compacting conversation')
+  await overridden.unmount()
+
   await runSkin($, 'words claude')
-  const claude = await $.ui.mount(spinner(null, 's3'))
-  expect(await claude.find({ type: 'Text', text: 'Sauteing' })).toBeDefined()
+  const claude = await $.ui.mount(spinner('Working', 's4'))
+  expect(await textsOf(claude)).toContain('Working')
   await claude.unmount()
+})
+
+test('the bare desktop word changes from turn to turn, and holds still within one', () => {
+  // The seed is the turn's start time, so a turn keeps its word and the next turn draws another.
+  const words = new Set(Array.from({ length: 20 }, (_, turn) => pick(SPINNER, String(1_700_000_000_000 + turn * 61_000))))
+  expect(words.size).toBeGreaterThanOrEqual(15)
+  expect(pick(SPINNER, '1700000000000')).toBe(pick(SPINNER, '1700000000000'))
 })

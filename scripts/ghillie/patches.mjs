@@ -1,24 +1,34 @@
-// Every change Ghillie Suit makes to a file upstream owns, as an anchored replacement. rename.mjs applies them, so
-// no upstream file is ever edited by hand: after merging upstream, take upstream's side of such a file and run the
-// script again. A patch whose `from` is no longer in the file (and whose `to` is not there either) fails loudly,
-// naming itself: upstream moved the anchor, and that patch needs a person.
+// Every change Ghillie Suit makes to a file upstream owns. rename.mjs applies them, so no upstream file is ever
+// edited by hand: after merging upstream, take upstream's side of such a file and run the script again.
+// scripts/ghillie/verify.mjs proves it: upstream's tree plus these patches must reproduce ours exactly.
 //
-// Each patch: the file, a short name, the text upstream has (`from`), and what it becomes (`to`).
-// To change a patch that is already applied, put upstream's file back first (git show upstream/main:<file> > <file>)
-// and run rename.mjs: a patch whose new text contains its old text would otherwise be applied a second time.
+// Two kinds:
+//   { file, name, from, to }       one replacement: the text upstream has, and what it becomes.
+//   { file, name, before, block }  text of our own, put in front of an anchor between two marker lines
+//                                  (`ghillie:<name>` … `/ghillie:<name>`). Use this for anything added whole, such
+//                                  as the README section: when the block's text changes, the marked block is
+//                                  replaced in place.
+// A patch whose anchor is gone, and whose own text is not there either, stops the script and names itself:
+// upstream moved the line it hangs on, and that patch needs a person.
+//
+// To change a `from`/`to` patch that is already applied, put upstream's file back first
+// (git show upstream/main:<file> > <file>) and run rename.mjs.
 
 const README_SECTION = `# Ghillie Suit
 
 A tracking fork of [Skins](https://github.com/hellosverre/claude-skins) by hellosverre (MIT). Everything Skins
 draws, Ghillie Suit draws; upstream's README follows below, unchanged, and its commands (\`/skin …\`) are the same.
+Where upstream's text below says to install, update or remove \`skins@hellosverre-mods\`, that is upstream's own
+plugin: use the lines in this section instead, and do not install both.
 
 What the fork adds:
 
 - **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
 - **Two skins:** \`ii-board\` and \`night-owl-plum\`, both on plum cards, both keeping red, orange, yellow and green
   for statuses and using cool hues and hot pink for everything else.
-- **A long word list** for the spinner and the turn footer (\`hooks/ghillie-words.ts\`), shown beside the desktop
-  spinner too for skins that ask for it. The design tool takes up to 200 words a skin instead of 12.
+- **A long word list** for the spinner and the turn footer (\`hooks/ghillie-words.ts\`). On the desktop, a skin
+  that asks for it shows one of those words where the app would only say "Working"; a step that says what it is
+  doing keeps saying it. The design tool takes up to 200 words a skin instead of 12.
 - **plan-tax**, a companion mod in \`.mods/plan-tax/\`: context and plan limits as bars above the prompt.
 
 Install both from this repository's marketplace, in place of Skins:
@@ -27,22 +37,19 @@ Install both from this repository's marketplace, in place of Skins:
     claude plugin install ghillie-suit@ghillie-mods
     claude plugin install plan-tax@ghillie-mods
 
+Skins you made, pins and settings in Skins do not carry over: each plugin has its own store.
 For cloud sessions, add the same repository at claude.ai/customize/plugins (Add, then Add marketplace).
 
-How the fork stays mergeable: upstream's files are renamed by \`scripts/ghillie/rename.mjs\`, never by hand, and
-\`scripts/ghillie/sync.ps1\` merges a new upstream release. The design, plan and sync log are in \`docs/ghillie/\`.
+How the fork stays mergeable: upstream's files are renamed and patched by \`scripts/ghillie/rename.mjs\`, never by
+hand; \`scripts/ghillie/verify.mjs\` checks that; \`scripts/ghillie/sync.ps1\` merges a new upstream release. The
+design, plan and sync log are in \`docs/ghillie/\`.
 
 ---
 
 `
 
 export const PATCHES = [
-  {
-    file: 'README.md',
-    name: 'fork section',
-    from: '<h1 align="center">\n  <picture>',
-    to: README_SECTION + '<h1 align="center">\n  <picture>',
-  },
+  { file: 'README.md', name: 'fork section', before: '<h1 align="center">\n  <picture>', block: README_SECTION },
   {
     file: 'hooks/svg-kit.ts',
     name: 'card fill',
@@ -67,7 +74,7 @@ export const PATCHES = [
     from: '  readonly ansi?: Palette\n}',
     to:
       '  readonly ansi?: Palette\n' +
-      "  // Ghillie Suit: on the desktop, show this skin's spinner word where a step has no description of its own.\n" +
+      "  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.\n" +
       '  readonly desktopWords?: true\n}',
   },
   { file: 'hooks/custom.ts', name: 'word cap', from: 'const MAX_WORDS = 12', to: 'const MAX_WORDS = 200' },
@@ -94,8 +101,8 @@ export const PATCHES = [
   {
     file: 'hooks/themes/index.ts',
     name: 'our skins imported',
-    from: "import type { Skin } from '../skin'",
-    to: "import iiBoard from './ghillie-ii-board'\nimport nightOwlPlum from './ghillie-night-owl-plum'\nimport type { Skin } from '../skin'",
+    before: "import type { Skin } from '../skin'",
+    block: "import iiBoard from './ghillie-ii-board'\nimport nightOwlPlum from './ghillie-night-owl-plum'\n",
   },
   {
     file: 'hooks/themes/index.ts',
@@ -112,8 +119,13 @@ export const PATCHES = [
       '            look,\n' +
       '            look.svg,\n' +
       '            e.props.mode,\n' +
-      '            // Ghillie Suit: a skin that asks for it shows its own word where the step has no description.\n' +
-      "            e.props.message ?? (active.skin.desktopWords && active.prefs.words !== 'claude' ? (pick(active.skin.spinner, e.props.word) ?? e.props.word) : e.props.word),\n" +
+      "            // Ghillie Suit: on the desktop the word is the step's own description, or `Working` while the row has\n" +
+      '            // nothing to say. A skin that asks for it puts one of its own words in place of that bare `Working`,\n' +
+      "            // picked by the turn's start time so a turn keeps its word and the next turn draws another.\n" +
+      '            e.props.message ??\n' +
+      "              (active.skin.desktopWords && active.prefs.words !== 'claude' && e.props.word === 'Working'\n" +
+      '                ? (pick(active.skin.spinner, String(await read($, startedAtom))) ?? e.props.word)\n' +
+      '                : e.props.word),\n' +
       '          )',
   },
 ]

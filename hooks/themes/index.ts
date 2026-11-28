@@ -14,8 +14,10 @@ import rosePine from './rose-pine'
 import solarized from './solarized'
 import terminal from './terminal'
 import tokyoNight from './tokyo-night'
+// ghillie:our skins imported
 import iiBoard from './ghillie-ii-board'
 import nightOwlPlum from './ghillie-night-owl-plum'
+// /ghillie:our skins imported
 import type { Skin } from '../skin'
 
 // A new built-in skin is one file beside these and one line here. The first is the default.

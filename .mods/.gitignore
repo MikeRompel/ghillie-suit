@@ -1,0 +1,2 @@
+# The engine lays its type files into a mod folder it loads from.
+*/.claude-plugin/types/

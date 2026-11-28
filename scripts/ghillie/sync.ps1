@@ -7,6 +7,8 @@
 #
 # How a sync stays mechanical: upstream's files are never edited by hand here. Where upstream and we changed the same
 # lines, upstream's side is taken (-X theirs), and scripts/ghillie/rename.mjs then puts our rename and patches back.
+# scripts/ghillie/verify.mjs guards that: it runs before the merge (no hand edits to lose) and after it (the result
+# is exactly upstream plus the script).
 # The one thing that needs a person is a patch whose anchor upstream moved: the script stops, names the patch, and
 # the sync log gets a "needs a person" line. Those lines are the count behind the decision to stop tracking upstream.
 
@@ -35,6 +37,12 @@ Set-Location (& git rev-parse --show-toplevel)
 if (& git status --porcelain) { throw "The working tree is not clean. Commit or stash first." }
 
 Invoke-Git fetch --quiet upstream
+& git rev-parse --verify --quiet "$From^{commit}" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "There is no ref named $From to merge." }
+
+# Taking upstream's side of a conflict is only safe while no upstream file carries a hand edit. Check first.
+& node scripts/ghillie/verify.mjs
+if ($LASTEXITCODE -ne 0) { throw "Upstream files were edited by hand (listed above). Turn those edits into patches before syncing." }
 $behind = [int](& git rev-list --count "HEAD..$From")
 if ($behind -eq 0) {
     Write-Host "sync: nothing to merge, $From is already in this branch."
@@ -68,6 +76,7 @@ $renamed | ForEach-Object { Write-Host $_ }
 try {
     Invoke-Check "rename script tests" { & node --test scripts/ghillie/rename.test.mjs | Out-Null }
     Invoke-Check "rename is idempotent" { & node scripts/ghillie/rename.mjs --check | Out-Null }
+    Invoke-Check "the merged tree is upstream $upstream plus the script, nothing else" { & node scripts/ghillie/verify.mjs --ref $From | Out-Null }
     Invoke-Check "Ghillie Suit tests (upstream's suite and ours)" { & claude plugin test . | Out-Null }
     Invoke-Check "plan-tax tests" { & claude plugin test .mods/plan-tax | Out-Null }
     Invoke-Check "Ghillie Suit manifest" { & claude plugin validate . | Out-Null }

@@ -29,7 +29,7 @@ export type Skin = {
   // Its own palette for a light background; without one, light.ts derives it.
   readonly light?: Palette
   readonly ansi?: Palette
-  // Ghillie Suit: on the desktop, show this skin's spinner word where a step has no description of its own.
+  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.
   readonly desktopWords?: true
 }
 

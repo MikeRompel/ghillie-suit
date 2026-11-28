@@ -1272,8 +1272,13 @@ export const register: Register = on => {
             look,
             look.svg,
             e.props.mode,
-            // Ghillie Suit: a skin that asks for it shows its own word where the step has no description.
-            e.props.message ?? (active.skin.desktopWords && active.prefs.words !== 'claude' ? (pick(active.skin.spinner, e.props.word) ?? e.props.word) : e.props.word),
+            // Ghillie Suit: on the desktop the word is the step's own description, or `Working` while the row has
+            // nothing to say. A skin that asks for it puts one of its own words in place of that bare `Working`,
+            // picked by the turn's start time so a turn keeps its word and the next turn draws another.
+            e.props.message ??
+              (active.skin.desktopWords && active.prefs.words !== 'claude' && e.props.word === 'Working'
+                ? (pick(active.skin.spinner, String(await read($, startedAtom))) ?? e.props.word)
+                : e.props.word),
           )
     }
 

@@ -35,6 +35,25 @@ function walk(root, dir, exts) {
 }
 
 /**
+ * A block of our own in front of an anchor, between two marker lines. Already there: replaced in place, so the
+ * block's text can change. Not there: inserted before the anchor. Neither markers nor anchor: upstream moved it.
+ */
+function applyBlock(s, patch) {
+  const markdown = patch.file.endsWith('.md')
+  const open = markdown ? `<!-- ghillie:${patch.name} -->` : `// ghillie:${patch.name}`
+  const close = markdown ? `<!-- /ghillie:${patch.name} -->` : `// /ghillie:${patch.name}`
+  const wrapped = `${open}\n${patch.block}${patch.block.endsWith('\n') ? '' : '\n'}${close}\n`
+  const at = s.indexOf(open)
+  const end = s.indexOf(close, at)
+  if (at >= 0 && end > at) {
+    const rest = s.slice(end + close.length)
+    return s.slice(0, at) + wrapped + (rest.startsWith('\n') ? rest.slice(1) : rest)
+  }
+  if (!s.includes(patch.before)) throw new Error(`patch "${patch.name}": anchor missing in ${patch.file}`)
+  return s.replace(patch.before, () => wrapped + patch.before)
+}
+
+/**
  * Applies every rule under `root`. Returns the files it changed (or, with `check`, would change).
  * Throws when a file a rule must act on has neither upstream's text nor ours: upstream moved the anchor.
  */
@@ -94,13 +113,15 @@ export function rename(root, { check = false, patches = PATCHES } = {}) {
     return s.replace(/expect\(SKINS\.length\)\.toBe\(\d+\)/, `expect(SKINS.length).toBe(${skins})`)
   })
 
-  // 8. Our changes to upstream's own files, each an anchored replacement (patches.mjs).
+  // 8. Our changes to upstream's own files (patches.mjs): a replacement, or a marked block of our own.
   for (const patch of patches) {
     if (!existsSync(join(root, patch.file))) throw new Error(`patch "${patch.name}": ${patch.file} is missing`)
     edit(patch.file, s => {
+      if (patch.block !== undefined) return applyBlock(s, patch)
       if (s.includes(patch.to)) return s
       if (!s.includes(patch.from)) throw new Error(`patch "${patch.name}": anchor missing in ${patch.file}`)
-      return s.replace(patch.from, patch.to)
+      // A function, so `$&`, `$1` and the like in our text stay as written.
+      return s.replace(patch.from, () => patch.to)
     })
   }
 

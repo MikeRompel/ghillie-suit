@@ -140,3 +140,56 @@ test('a patch whose new text contains its old text is still applied only once', 
   rename(root, { patches })
   assert.equal(read(root, 'README.md'), '# Ghillie Suit\n\n<h1>skins</h1>\n')
 })
+
+test('a block patch goes in once before its anchor, and is replaced in place when its text changes', async () => {
+  const { rename } = await import('./rename.mjs')
+  const root = fixture({ 'README.md': '<h1>skins</h1>\nrest\n', 'hooks/themes/index.ts': "import type { Skin } from '../skin'\nexport const SKINS = []\n" })
+  const v1 = [
+    { file: 'README.md', name: 'fork section', before: '<h1>skins</h1>', block: '# Ghillie Suit\n\nfirst wording\n\n' },
+    { file: 'hooks/themes/index.ts', name: 'our skins imported', before: "import type { Skin } from '../skin'", block: "import iiBoard from './ghillie-ii-board'\n" },
+  ]
+  rename(root, { patches: v1 })
+  assert.deepEqual(rename(root, { patches: v1 }).changed, [])
+  assert.equal(read(root, 'README.md'), '<!-- ghillie:fork section -->\n# Ghillie Suit\n\nfirst wording\n\n<!-- /ghillie:fork section -->\n<h1>skins</h1>\nrest\n')
+  assert.equal(read(root, 'hooks/themes/index.ts'), "// ghillie:our skins imported\nimport iiBoard from './ghillie-ii-board'\n// /ghillie:our skins imported\nimport type { Skin } from '../skin'\nexport const SKINS = []\n")
+
+  // The wording changes: the old block is replaced, not stacked under the new one.
+  const v2 = [{ ...v1[0], block: '# Ghillie Suit\n\nsecond wording\n\n' }]
+  assert.deepEqual(rename(root, { patches: v2 }).changed, ['README.md'])
+  const readme = read(root, 'README.md')
+  assert.equal(readme.split('# Ghillie Suit').length - 1, 1)
+  assert.match(readme, /second wording/)
+  assert.doesNotMatch(readme, /first wording/)
+  assert.match(readme, /<!-- \/ghillie:fork section -->\n<h1>skins<\/h1>\nrest\n$/)
+
+  // Neither the block nor its anchor: upstream moved the place it hangs on.
+  writeFileSync(join(root, 'README.md'), 'a different readme\n')
+  assert.throws(() => rename(root, { patches: v2 }), /patch "fork section": anchor missing in README\.md/)
+})
+
+test('replacement text is taken literally, dollar signs and all', async () => {
+  const { rename } = await import('./rename.mjs')
+  const root = fixture({ 'hooks/svg-kit.ts': 'const a = OLD\n' })
+  rename(root, { patches: [{ file: 'hooks/svg-kit.ts', name: 'dollars', from: 'OLD', to: "`${x}` + '$&' + '$1' + \"$'\"" }] })
+  assert.equal(read(root, 'hooks/svg-kit.ts'), "const a = `${x}` + '$&' + '$1' + \"$'\"\n")
+})
+
+test('verify: a renamed tree is exactly upstream plus the script; a hand edit to an upstream file is named', async () => {
+  const { rename } = await import('./rename.mjs')
+  const { verify } = await import('./verify.mjs')
+  const root = fixture()
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.autocrlf=false', ...args], { cwd: root })
+  git('init', '--quiet')
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'upstream')
+  git('tag', 'pretend-upstream')
+  rename(root, { patches: [] })
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'ours')
+
+  assert.deepEqual(verify(root, { ref: 'pretend-upstream', patches: [] }).differing, [])
+
+  // Someone edits an upstream file directly instead of adding a patch.
+  writeFileSync(join(root, 'hooks/register.tsx'), read(root, 'hooks/register.tsx') + '// a quick tweak\n')
+  assert.deepEqual(verify(root, { ref: 'pretend-upstream', patches: [] }).differing, ['hooks/register.tsx'])
+})
