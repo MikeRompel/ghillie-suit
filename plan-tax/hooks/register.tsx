@@ -1,0 +1,380 @@
+/// <reference path="./cache-tax.d.ts" />
+// plan-tax: plan limits as bars above the prompt, and what a cold cache send would add to them, calibrated from
+// this account's own usage. See DESIGN.md. It reads engine figures and spends no tokens by itself; the Recap and
+// Compact buttons start a turn or a compaction only when pressed.
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { PlanRow, PlanWindow } from '../types'
+import {
+  BAR_PRESETS,
+  BAR_PX,
+  CALIBRATED_TURNS,
+  SPARK_COLOR,
+  TONE_COLORS,
+  addSample,
+  addSpend,
+  barCells,
+  barSvg,
+  cacheNote,
+  cacheRow,
+  coldUsd,
+  contextTone,
+  formatBp,
+  fullNote,
+  hitRate,
+  isPreset,
+  label,
+  median,
+  nextPreset,
+  rateOf,
+  rowText,
+  sparkSlots,
+  sparkSvg,
+  sparkText,
+  writePerMTok,
+  type Calibration,
+  type PresetName,
+} from './plan'
+
+const BAR_WIDTH = 20
+/** The countdowns are in minutes, so the row is redrawn once a minute. */
+const TICK_MS = 60000
+const RECAP_PROMPT =
+  'Give me a short recap of this session so far: what is done, what is in progress, and what is waiting on me.'
+
+const rowAtom = atom({ plugin: 'plan-tax', key: 'row' } as const, null)
+const hiddenAtom = atom({ plugin: 'plan-tax', key: 'isHidden' } as const, false)
+const colorAtom = atom({ plugin: 'plan-tax', key: 'color' } as const, 'orchid')
+const compactingAtom = atom({ plugin: 'plan-tax', key: 'isCompacting' } as const, false)
+
+type Snapshot = { usd: number; percents: Record<string, number> }
+
+/** Module memory: starts over on a reload. The calibration lives in $.store, the row in $.state. */
+type Mem = {
+  last: Snapshot | null
+  model: string | null
+  coldWritesSeen: number
+  /** This session's warm turns, in basis points of the first window. */
+  turnBp: number[]
+  /** Prompt tokens read from cache, and all prompt tokens, over this session's main-loop turns. */
+  cacheRead: number
+  promptTokens: number
+  /** When the main loop's last turn ended: the prompt cache's hour runs from here. */
+  lastTurnAt: number | null
+}
+
+const STORE_PREFIX = 'cal.'
+/** Set once Ghillie Suit's look has been applied here, so the person's later choices are left alone. */
+const SEED_KEY = 'seeded'
+/** The seed waits this long after a session starts, so every mod has registered its commands. */
+const SEED_DELAY_MS = 1500
+/** Ghillie Suit's look, in its own /skin command: our skin, and its ring band off because this mod draws the band. */
+const SEED_COMMANDS = ['ii-board', 'band off'] as const
+const SPARK_KEY = 'spark'
+const FRESH: Calibration = { dp: 0, dusd: 0, turns: 0 }
+
+async function loadCal($: EngineInterface, kind: string): Promise<Calibration> {
+  const v = (await $.store.get(STORE_PREFIX + kind)) as Partial<Calibration> | undefined
+  if (!v || typeof v.dp !== 'number' || typeof v.dusd !== 'number' || typeof v.turns !== 'number') return FRESH
+  return { dp: v.dp, dusd: v.dusd, turns: v.turns }
+}
+
+/** Cache Tax's status, or null where Cache Tax is not installed (its noun is then missing and the call throws). */
+async function cacheTax($: EngineInterface): Promise<{ cold: boolean | null; coldWrites: number; keepWarmLeftMs: number } | null> {
+  try {
+    const s = await $.cacheTax!.status()
+    return { cold: s.cold, coldWrites: s.coldWrites, keepWarmLeftMs: s.keepwarm === 'on' ? s.leftMs : 0 }
+  } catch {
+    return null
+  }
+}
+
+/** Reads the engine's figures, adds a sample for the turn just ended (unless `sample` is false), redraws the row. */
+async function refresh($: EngineInterface, mem: Mem, sample: boolean): Promise<void> {
+  const u = await $.session.usage()
+  const now = await $.clock.now()
+  const percents: Record<string, number> = {}
+  for (const l of u.rateLimits) percents[l.kind] = l.percentUsed
+  const snapshot: Snapshot = { usd: u.cost?.usd ?? 0, percents }
+  const tax = await cacheTax($)
+
+  if (sample && mem.last && u.rateLimits.length) {
+    const dusd = snapshot.usd - mem.last.usd
+    const wasCold = tax != null && tax.coldWrites > mem.coldWritesSeen
+    let first = true
+    for (const l of u.rateLimits) {
+      const before = mem.last.percents[l.kind]
+      if (before === undefined) continue
+      const dp = l.percentUsed - before
+      const cal = addSample(await loadCal($, l.kind), { dp, dusd })
+      await $.store.set(STORE_PREFIX + l.kind, cal)
+      if (first && dp >= 0 && dusd > 0 && !wasCold) mem.turnBp.push(dp * 100)
+      first = false
+    }
+  }
+  // The sparkline's history: what each turn spent, by 15-minute slot, kept in the store so a reload keeps it.
+  const stored = (await $.store.get(SPARK_KEY)) as Record<string, number> | undefined
+  let history: Record<string, number> = stored && typeof stored === 'object' ? stored : {}
+  if (sample && mem.last && snapshot.usd > mem.last.usd) {
+    history = addSpend(history, now, snapshot.usd - mem.last.usd)
+    await $.store.set(SPARK_KEY, history)
+  }
+  if (tax) mem.coldWritesSeen = tax.coldWrites
+  if (sample) mem.last = snapshot
+  else mem.last ??= snapshot
+
+  if (!u.rateLimits.length) {
+    await update($, rowAtom, () => null)
+    return
+  }
+  const tokens = u.context.tokens ?? 0
+  const limits = []
+  for (const l of u.rateLimits) limits.push({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt, cal: await loadCal($, l.kind) })
+  const usd = coldUsd(tokens, mem.model)
+
+  // Row one: the context bar, then one bar per plan window the engine reports.
+  const windows: PlanWindow[] = []
+  if (u.context.percent !== undefined) {
+    windows.push({ label: 'Context', percentUsed: u.context.percent, coldPercent: null, note: '', tone: contextTone(u.context.percent) })
+  }
+  for (const l of limits) {
+    const k = rateOf(l.cal)
+    windows.push({
+      label: label(l.kind),
+      percentUsed: l.percentUsed,
+      coldPercent: usd == null || k == null ? null : usd * k,
+      note: fullNote(l.kind, l.percentUsed, l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt), now),
+      tone: null,
+    })
+  }
+
+  // Row two: the prompt cache. Its hit rate, its countdown, and what a send into a cold cache re-writes.
+  const send = rowText({ tokens, model: mem.model, limits, warmMedianBp: median(mem.turnBp) })
+  const note = cacheNote({ cold: tax?.cold ?? null, keepWarmLeftMs: tax?.keepWarmLeftMs ?? 0, lastTurnAt: mem.lastTurnAt, now })
+  const row: PlanRow = { text: cacheRow(hitRate(mem.cacheRead, mem.promptTokens), note, send), windows, spark: sparkSlots(history, now) }
+  await update($, rowAtom, () => row)
+}
+
+/** The /plan-tax report. */
+async function report($: EngineInterface, mem: Mem): Promise<string> {
+  const u = await $.session.usage()
+  const lines = ["plan-tax (estimates from the engine's own figures; nothing here is a bill)"]
+  if (!u.rateLimits.length) lines.push('No plan windows reported: not a subscription session, or no reading yet.')
+  for (const l of u.rateLimits) {
+    const cal = await loadCal($, l.kind)
+    const k = rateOf(cal)
+    lines.push(
+      `${l.kind}: ${l.percentUsed}% used` +
+        (l.resetsAt ? `, resets ${l.resetsAt}` : '') +
+        `; rate ${k == null ? `calibrating ${cal.turns}/${CALIBRATED_TURNS}` : `${k.toFixed(2)} % per $ (${cal.turns} turns)`}`,
+    )
+  }
+  const price = writePerMTok(mem.model)
+  lines.push(
+    `context ${u.context.tokens ?? 0} tokens (${u.context.percent ?? '?'}%); model ${mem.model ?? 'unknown'}; 1h write ${price == null ? 'no price row' : `$${price}/MTok`}`,
+  )
+  const hit = hitRate(mem.cacheRead, mem.promptTokens)
+  lines.push(`prompt cache: ${hit == null ? 'no turn yet' : `${hit}% of ${mem.promptTokens} prompt tokens read from cache this session`}`)
+  lines.push(`session cost estimate $${(u.cost?.usd ?? 0).toFixed(2)}; warm turns measured this session: ${mem.turnBp.length}`)
+  lines.push(`bar colour: ${await read($, colorAtom)} (/plan-tax color ${Object.keys(BAR_PRESETS).join(' | ')})`)
+  const row = await read($, rowAtom)
+  if (row) lines.push(row.text)
+  return lines.join('\n')
+}
+
+async function resetCalibration($: EngineInterface, mem: Mem): Promise<void> {
+  for (const key of await $.store.keys()) if (key.startsWith(STORE_PREFIX)) await $.store.delete(key)
+  mem.turnBp.length = 0
+}
+
+/**
+ * Applies Ghillie Suit's look through /skin. Upstream's defaults stay in its code (its tests pin them), so this
+ * is how a fresh install, or a cloud session with an empty store, gets ours. Answers whether /skin could be run;
+ * where it cannot (no Skins or Ghillie Suit here) nothing is recorded and the next session tries again.
+ */
+async function seedLook($: EngineInterface): Promise<boolean> {
+  try {
+    for (const args of SEED_COMMANDS) await $.command.run({ command: 'skin', args })
+  } catch {
+    return false
+  }
+  await $.store.set(SEED_KEY, 1)
+  return true
+}
+
+async function setColor($: EngineInterface, name: PresetName): Promise<void> {
+  await $.store.set('color', name)
+  await update($, colorAtom, () => name)
+}
+
+export const register: Register = on => {
+  const mem: Mem = { last: null, model: null, coldWritesSeen: 0, turnBp: [], cacheRead: 0, promptTokens: 0, lastTurnAt: null }
+  let ticker: { cancel: () => void } | null = null
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | seed' })
+    const saved = await $.store.get('color')
+    if (isPreset(saved)) await update($, colorAtom, () => saved)
+    await refresh($, mem, false)
+    if ((await $.store.get(SEED_KEY)) === undefined) {
+      $.clock.after(SEED_DELAY_MS, () => {
+        void seedLook($).catch(() => {})
+      })
+    }
+    ticker?.cancel()
+    ticker = $.clock.every(TICK_MS, () => {
+      void refresh($, mem, false).catch(() => {})
+    })
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.usage?.model) mem.model = e.usage.model
+    // The main loop's turns keep the main prompt cache; a subagent's have a cache of their own.
+    if (e.usage && e.agentId === undefined) {
+      mem.cacheRead += e.usage.cache_read_input_tokens
+      mem.promptTokens += e.usage.input_tokens + e.usage.cache_read_input_tokens + e.usage.cache_creation_input_tokens
+      mem.lastTurnAt = await $.clock.now()
+    }
+    await refresh($, mem, true)
+    return next(e)
+  })
+
+  on('command.run', { command: 'plan-tax' }, async ($, e) => {
+    const arg = e.args.trim()
+    if (arg === 'hide') {
+      await update($, hiddenAtom, () => true)
+      return { text: 'plan-tax: row hidden for this session. /plan-tax show brings it back.' }
+    }
+    if (arg === 'show') {
+      await update($, hiddenAtom, () => false)
+      await refresh($, mem, false)
+      return { text: 'plan-tax: row shown.' }
+    }
+    if (arg === 'reset') {
+      await resetCalibration($, mem)
+      await refresh($, mem, false)
+      return { text: 'plan-tax: calibration cleared; it rebuilds over the next turns.' }
+    }
+    if (arg === 'seed') {
+      // A command cannot run another from inside its own run, so the look is applied a moment later.
+      await $.store.set(SEED_KEY, 0)
+      $.clock.after(1, () => {
+        void seedLook($).then(applied => {
+          if (!applied) $.ui.toast('plan-tax: /skin is not available here, so the look was not applied.')
+        })
+      })
+      return { text: 'plan-tax: applying the look: /skin ii-board, then /skin band off.' }
+    }
+    if (arg.startsWith('color')) {
+      const name = arg.slice(5).trim()
+      if (!isPreset(name)) return { text: `plan-tax: colours are ${Object.keys(BAR_PRESETS).join(', ')}.` }
+      await setColor($, name)
+      return { text: `plan-tax: bars are ${name} now.` }
+    }
+    return { text: await report($, mem) }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const row = await read($, rowAtom)
+    if (e.props.hasSurvey || row === null || (await read($, hiddenAtom))) return next(e)
+    const ui = $.ui.resolve(e)
+    const { Box, Button, Text } = ui
+    // Vector surfaces (desktop, editor, mobile) get a rounded, outlined bar with a shimmer; the terminal gets cells.
+    const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : null
+    const saved = await read($, colorAtom)
+    const color: PresetName = isPreset(saved) ? saved : 'orchid'
+    const preset = BAR_PRESETS[color]
+    // A row an older version of this mod stored has no windows; it draws without bars until the next turn.
+    const bars = (row.windows ?? []).map(w => {
+      // The context bar takes a status colour as it fills: yellow from 80 %, red from 90 %.
+      const colors = w.tone ? { ...preset, used: TONE_COLORS[w.tone] } : preset
+      const figure =
+        ` ${w.percentUsed}%` +
+        (w.coldPercent == null ? '' : ` +${formatBp(w.coldPercent)}`) +
+        (w.note ? ` · ${w.note}` : '') +
+        '  '
+      if (Svg) {
+        const alt = `${w.label} ${w.percentUsed}% used${w.coldPercent == null ? '' : `, a cold send adds ${formatBp(w.coldPercent)}`}`
+        return (
+          <Box flexDirection="row" alignItems="center">
+            <Text dimColor>{w.label} </Text>
+            <Svg source={barSvg(w.percentUsed, w.coldPercent, colors)} alt={alt} width={BAR_PX.width} height={BAR_PX.height} />
+            <Text>{figure}</Text>
+          </Box>
+        )
+      }
+      const c = barCells(w.percentUsed, w.coldPercent, BAR_WIDTH)
+      return (
+        <Text>
+          <Text dimColor>{w.label} ▕</Text>
+          <Text color={colors.used}>{'█'.repeat(c.used)}</Text>
+          <Text color={colors.cold}>{'█'.repeat(c.cold)}</Text>
+          <Text>{' '.repeat(c.free)}</Text>
+          <Text dimColor>▏</Text>
+          <Text>{figure}</Text>
+        </Text>
+      )
+    })
+
+    // Work a press starts is abandoned when the press ends, so each of these starts its work from a timer, in a
+    // dispatch of its own (the way Skins runs its Compact button).
+    const recap = () => {
+      $.clock.after(1, () => {
+        void $.prompt.submit({ text: RECAP_PROMPT }).catch((error: unknown) => $.ui.toast(`Recap failed: ${error instanceof Error ? error.message : String(error)}`))
+      })
+    }
+    const isCompacting = (await read($, compactingAtom)) === true
+    const compact = () => {
+      void update($, compactingAtom, () => true)
+      $.clock.after(1, () => {
+        void $.command
+          .run({ command: 'compact' })
+          .catch((error: unknown) => $.ui.toast(`Compacting failed: ${error instanceof Error ? error.message : String(error)}`))
+          .finally(() => update($, compactingAtom, () => false))
+      })
+    }
+    const cacheControls = e.props.isWorking || isCompacting ? [] : [<Button key="compact" label="Compact" onPress={compact} />]
+
+    // Row three: this session's spend over the last five hours, as a sparkline.
+    const spark = row.spark ?? []
+    const sparkRow =
+      spark.length === 0 ? (
+        []
+      ) : Svg ? (
+        [
+          <Box flexDirection="row" alignItems="center">
+            <Text dimColor>Last 5h </Text>
+            <Svg source={sparkSvg(spark, SPARK_COLOR)} alt="This session's spend per 15 minutes over the last five hours" width={spark.length * 8} height={16} />
+          </Box>,
+        ]
+      ) : (
+        [
+          <Text>
+            <Text dimColor>Last 5h </Text>
+            <Text color={SPARK_COLOR}>{sparkText(spark)}</Text>
+          </Text>,
+        ]
+      )
+
+    // Row one: the bars, with Recap, Colour and Hide in the top right. Row two: the prompt cache, and Compact.
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
+          <Box flexDirection="row" alignItems="center">{bars}</Box>
+          <Box flexDirection="row" columnGap={1}>
+            <Button key="recap" label="Recap" onPress={recap} />
+            <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
+            <Button key="hide" label="Hide" onPress={() => update($, hiddenAtom, () => true)} />
+          </Box>
+        </Box>
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
+          <Text dimColor>{row.text}</Text>
+          <Box flexDirection="row">{cacheControls}</Box>
+        </Box>
+        {sparkRow}
+      </Box>
+    )
+  })
+}

@@ -1,0 +1,198 @@
+import { expect, test } from 'claude-code/testing'
+
+import {
+  BAR_PRESETS,
+  addSample,
+  barCells,
+  barSvg,
+  cacheNote,
+  cacheRow,
+  coldUsd,
+  contextTone,
+  fmtDuration,
+  formatBp,
+  fullNote,
+  hitRate,
+  label,
+  median,
+  nextPreset,
+  rateOf,
+  rowText,
+  sparkSlots,
+  sparkSvg,
+  sparkText,
+  tint,
+  writePerMTok,
+  type Calibration,
+} from './plan'
+
+const fresh = (): Calibration => ({ dp: 0, dusd: 0, turns: 0 })
+const lim = (kind: string, percentUsed: number, cal: Calibration) => ({ kind, percentUsed, cal })
+const MIN = 60000
+const HOUR = 60 * MIN
+
+test('addSample: a positive percent step over spent dollars counts', async () => {
+  expect(addSample(fresh(), { dp: 0.3, dusd: 0.12 })).toEqual({ dp: 0.3, dusd: 0.12, turns: 1 })
+})
+
+test('addSample: a percent drop is a window reset and is skipped; so is a free turn', async () => {
+  expect(addSample({ dp: 1, dusd: 0.5, turns: 3 }, { dp: -40, dusd: 0.1 })).toEqual({ dp: 1, dusd: 0.5, turns: 3 })
+  expect(addSample(fresh(), { dp: 0.1, dusd: 0 }).turns).toBe(0)
+})
+
+test('rateOf: percent per dollar, null until eight turns', async () => {
+  expect(rateOf({ dp: 2, dusd: 1, turns: 7 })).toBe(null)
+  expect(rateOf({ dp: 2, dusd: 1, turns: 8 })).toBe(2)
+})
+
+test('writePerMTok and coldUsd: known families, unknown is null, never a borrowed row', async () => {
+  expect(writePerMTok('claude-fable-5-1')).toBe(20)
+  expect(writePerMTok('claude-sonnet-5')).toBe(4)
+  expect(writePerMTok('claude-future-9')).toBe(null)
+  expect(coldUsd(200000, 'claude-fable-5-1')).toBe(4)
+  expect(coldUsd(200000, 'claude-future-9')).toBe(null)
+})
+
+test('formatBp: tens of basis points, a floor below ten', async () => {
+  expect(formatBp(0.3512)).toBe('40 bp')
+  expect(formatBp(0.004)).toBe('< 10 bp')
+  expect(formatBp(1.5)).toBe('150 bp')
+})
+
+test('median: odd, even, empty', async () => {
+  expect(median([3, 1, 2])).toBe(2)
+  expect(median([1, 2, 3, 4])).toBe(2.5)
+  expect(median([])).toBe(null)
+})
+
+test('barCells: used, the cold write on top, the rest free; never past the width', async () => {
+  expect(barCells(23.4, 14.4, 20)).toEqual({ used: 5, cold: 3, free: 12 })
+  expect(barCells(23.4, null, 20)).toEqual({ used: 5, cold: 0, free: 15 })
+  expect(barCells(95, 30, 20)).toEqual({ used: 19, cold: 1, free: 0 })
+  expect(barCells(0.4, null, 20)).toEqual({ used: 1, cold: 0, free: 19 })
+  expect(barCells(0, null, 20)).toEqual({ used: 0, cold: 0, free: 20 })
+})
+
+test('barSvg: rounded outline, solid fill, cold segment on top, shimmer, no texture', async () => {
+  const svg = barSvg(25, 10)
+  expect(svg).toContain('width="140" height="12"')
+  expect(svg).toContain('rx="5.5" fill="none" stroke=')
+  expect(svg).toContain('class="used" x="0" y="0" width="35"')
+  expect(svg).toContain('class="cold" x="35" y="0" width="14"')
+  expect(svg).toContain('@keyframes shimmer')
+  expect(svg).toContain('prefers-reduced-motion')
+  expect(svg).not.toContain('pattern')
+})
+
+test('barSvg: nothing used has no shimmer; a cold write past the end is clipped', async () => {
+  const empty = barSvg(0, null)
+  expect(empty).toContain('class="used" x="0" y="0" width="0"')
+  expect(empty).not.toContain('class="shine"')
+  expect(barSvg(95, 30)).toContain('class="cold" x="133" y="0" width="7"')
+})
+
+test('bar colours: orchid by default, presets cycle and wrap', async () => {
+  expect(barSvg(25, null)).toContain('#da70d6')
+  expect(Object.keys(BAR_PRESETS)).toEqual(['orchid', 'purple', 'blue', 'blue-green', 'periwinkle', 'hot-pink'])
+  expect(barSvg(25, null, BAR_PRESETS.purple)).toContain('#a855f7')
+  expect(BAR_PRESETS['blue-green'].used).toBe('#66b8b0')
+  expect(BAR_PRESETS.periwinkle.used).toBe('#8892cd')
+  expect(BAR_PRESETS['hot-pink'].used).toBe('#e876a0')
+  expect(nextPreset('orchid')).toBe('purple')
+  expect(nextPreset('hot-pink')).toBe('orchid')
+  expect(nextPreset('nonsense')).toBe('orchid')
+  // Orange, yellow, green and red are status colours, so the cold segment is a tint of the bar's own colour.
+  expect(tint('#000000', 0.5)).toBe('#808080')
+  for (const preset of Object.values(BAR_PRESETS)) expect(preset.cold).toBe(tint(preset.used, 0.5))
+})
+
+test('label: full words, and a model window reads as its window and the model', async () => {
+  expect(label('five_hour')).toBe('Usage (5h)')
+  expect(label('seven_day')).toBe('Usage (7d)')
+  expect(label('seven_day_fable')).toBe('Usage (7d fable)')
+  expect(label('spend_limit')).toBe('spend_limit')
+})
+
+test('rowText: what a send re-writes, in tokens and warm turns', async () => {
+  const text = rowText({ tokens: 180000, model: 'claude-fable-5-1', limits: [lim('five_hour', 23.4, { dp: 8, dusd: 1, turns: 10 }), lim('seven_day', 11.2, { dp: 1.6, dusd: 1, turns: 10 })], warmMedianBp: 3.2 })
+  expect(text).toBe('a send re-writes ≈ 180k tok (≈ 900 warm turns)')
+})
+
+test('rowText: calibrating shows the count; unknown model says so; no model yet shows the count', async () => {
+  expect(rowText({ tokens: 50000, model: 'claude-fable-5-1', limits: [lim('five_hour', 5, { dp: 0.2, dusd: 0.1, turns: 3 })], warmMedianBp: null })).toBe('a send re-writes ≈ 50k tok · calibrating 3/8')
+  expect(rowText({ tokens: 50000, model: 'claude-future-9', limits: [lim('five_hour', 5, { dp: 8, dusd: 1, turns: 10 })], warmMedianBp: null })).toBe('a send re-writes ≈ 50k tok · no price row for claude-future-9')
+  expect(rowText({ tokens: 50000, model: null, limits: [lim('five_hour', 5, fresh())], warmMedianBp: null })).toBe('a send re-writes ≈ 50k tok · calibrating 0/8')
+})
+
+test('fmtDuration: minutes, hours, days', async () => {
+  expect(fmtDuration(20000)).toBe('<1m')
+  expect(fmtDuration(42 * MIN)).toBe('42m')
+  expect(fmtDuration(80 * MIN)).toBe('1h20m')
+  expect(fmtDuration(2 * HOUR)).toBe('2h')
+  expect(fmtDuration(27 * HOUR)).toBe('1d3h')
+})
+
+test('fullNote: time until 100% at the window\'s own average rate; nothing when the reset comes first', async () => {
+  const now = 1_000_000_000_000
+  // A 5-hour window that resets in 3 h is 2 h old. 60 % in 2 h is 30 %/h, so the last 40 % takes 1 h 20 m.
+  expect(fullNote('five_hour', 60, now + 3 * HOUR, now)).toBe('full in 1h20m')
+  // 20 % in 2 h would need 8 more hours; the reset comes first.
+  expect(fullNote('five_hour', 20, now + 3 * HOUR, now)).toBe('')
+  expect(fullNote('five_hour', 0, now + 3 * HOUR, now)).toBe('')
+  expect(fullNote('five_hour', 100, now + 3 * HOUR, now)).toBe('full')
+  // A 7-day window, a model's own included: 6 days old, 90 % used, one day left; 10 % more takes 16 h.
+  expect(fullNote('seven_day_fable', 90, now + 24 * HOUR, now)).toBe('full in 16h')
+  // No reset time, or a window of unknown length: nothing to say.
+  expect(fullNote('five_hour', 50, undefined, now)).toBe('')
+  expect(fullNote('spend_limit', 50, now + HOUR, now)).toBe('')
+})
+
+test('contextTone: yellow (a warning) from 80 %, red from 90 %', async () => {
+  expect(contextTone(79.9)).toBe(null)
+  expect(contextTone(80)).toBe('yellow')
+  expect(contextTone(89)).toBe('yellow')
+  expect(contextTone(90)).toBe('red')
+})
+
+test('hitRate: the share of prompt tokens read from cache', async () => {
+  expect(hitRate(970, 1000)).toBe(97)
+  expect(hitRate(0, 0)).toBe(null)
+})
+
+test('cacheNote: kept warm, cold now, or the minutes until the hour is up', async () => {
+  const now = 1_000_000_000_000
+  expect(cacheNote({ cold: null, keepWarmLeftMs: 130 * MIN, lastTurnAt: now, now })).toBe('kept warm 2h10m')
+  expect(cacheNote({ cold: true, keepWarmLeftMs: 0, lastTurnAt: now - 5 * MIN, now })).toBe('cold now')
+  expect(cacheNote({ cold: null, keepWarmLeftMs: 0, lastTurnAt: now - 18 * MIN, now })).toBe('cold in 42m')
+  expect(cacheNote({ cold: null, keepWarmLeftMs: 0, lastTurnAt: now - 61 * MIN, now })).toBe('cold now')
+  expect(cacheNote({ cold: null, keepWarmLeftMs: 0, lastTurnAt: null, now })).toBe('')
+})
+
+test('cacheRow: hit rate, the countdown, then what a send re-writes', async () => {
+  expect(cacheRow(97, 'cold in 42m', 'a send re-writes ≈ 180k tok')).toBe('cache hit 97% · cold in 42m · a send re-writes ≈ 180k tok')
+  expect(cacheRow(null, '', 'a send re-writes ≈ 50k tok · calibrating 0/8')).toBe('a send re-writes ≈ 50k tok · calibrating 0/8')
+})
+
+test('sparkSlots: the last twenty 15-minute slots, oldest first, gaps as zero', async () => {
+  const SLOT = 15 * MIN
+  const now = 1000 * SLOT + 5 * MIN
+  const values = sparkSlots({ '1000': 0.3, '998': 0.1, '981': 0.5, '980': 9 }, now)
+  expect(values.length).toBe(20)
+  expect(values[19]).toBe(0.3)
+  expect(values[17]).toBe(0.1)
+  expect(values[0]).toBe(0.5)
+  expect(values.filter(v => v > 0).length).toBe(3)
+})
+
+test('sparkText: one block per slot, scaled to the tallest; an empty window is flat', async () => {
+  expect(sparkText([0, 1, 2, 4, 8])).toBe('▁▂▃▅█')
+  expect(sparkText([0, 0, 0])).toBe('▁▁▁')
+})
+
+test('sparkSvg: one rounded bar per slot in the given colour, the tallest full height', async () => {
+  const svg = sparkSvg([0, 1, 4], '#da70d6')
+  expect(svg).toContain('width="24" height="16"')
+  expect((svg.match(/<rect /g) ?? []).length).toBe(3)
+  expect(svg).toContain('height="16" rx="1.5" fill="#da70d6"')
+  expect(svg).toContain('fill-opacity="0.35"')
+})
