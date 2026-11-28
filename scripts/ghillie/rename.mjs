@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // Turns upstream's tree (the plugin `skins`) into ours (the plugin `ghillie-suit`), and can be run again at any
-// time: a second run changes nothing. Upstream's files are never renamed by hand, so after merging upstream a
-// conflict in anything this script owns is resolved by taking upstream's side and running it again.
+// time: a second run changes nothing. It also applies every change we make to upstream's own files (patches.mjs).
+// Upstream's files are never edited by hand, so after merging upstream a conflict in one of them is resolved by
+// taking upstream's side and running this again.
 //
 //   node scripts/ghillie/rename.mjs            apply
 //   node scripts/ghillie/rename.mjs --check    change nothing; exit 1 and list the files that would change
-//   node scripts/ghillie/rename.mjs --root DIR act on another tree (the tests do)
+//   node scripts/ghillie/rename.mjs --root DIR act on another tree (the tests do; --no-patches skips rule 8)
 //
 // What it leaves alone, on purpose: the /skin command, the `$.skins` noun other mods call, prose that says
 // "skins", and upstream's update notice and its id (its tests pin them; with our version suffix its check never fires).
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { PATCHES } from './patches.mjs'
 
 const NAME = 'ghillie-suit'
 const UPSTREAM_URL = 'hellosverre/claude-skins/main/.claude-plugin/plugin.json'
@@ -35,7 +38,7 @@ function walk(root, dir, exts) {
  * Applies every rule under `root`. Returns the files it changed (or, with `check`, would change).
  * Throws when a file a rule must act on has neither upstream's text nor ours: upstream moved the anchor.
  */
-export function rename(root, { check = false } = {}) {
+export function rename(root, { check = false, patches = PATCHES } = {}) {
   const changed = []
   const missing = (rule, rel) => new Error(`${rule}: anchor missing in ${rel}`)
   const edit = (rel, fn) => {
@@ -91,6 +94,16 @@ export function rename(root, { check = false } = {}) {
     return s.replace(/expect\(SKINS\.length\)\.toBe\(\d+\)/, `expect(SKINS.length).toBe(${skins})`)
   })
 
+  // 8. Our changes to upstream's own files, each an anchored replacement (patches.mjs).
+  for (const patch of patches) {
+    if (!existsSync(join(root, patch.file))) throw new Error(`patch "${patch.name}": ${patch.file} is missing`)
+    edit(patch.file, s => {
+      if (s.includes(patch.to)) return s
+      if (!s.includes(patch.from)) throw new Error(`patch "${patch.name}": anchor missing in ${patch.file}`)
+      return s.replace(patch.from, patch.to)
+    })
+  }
+
   return { changed }
 }
 
@@ -99,7 +112,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const check = args.includes('--check')
   const at = args.indexOf('--root')
   const root = at >= 0 ? args[at + 1] : join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-  const { changed } = rename(root, { check })
+  const { changed } = rename(root, args.includes('--no-patches') ? { check, patches: [] } : { check })
   if (changed.length === 0) {
     console.log('rename: nothing to change')
   } else {

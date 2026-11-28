@@ -43,7 +43,7 @@ const read = (root, rel) => readFileSync(join(root, rel), 'utf8')
 test('every rule lands, and only where it should', async () => {
   const { rename } = await import('./rename.mjs')
   const root = fixture()
-  const { changed } = rename(root)
+  const { changed } = rename(root, { patches: [] })
 
   const plugin = JSON.parse(read(root, '.claude-plugin/plugin.json'))
   assert.equal(plugin.name, 'ghillie-suit')
@@ -81,16 +81,16 @@ test('every rule lands, and only where it should', async () => {
 test('a second run changes nothing, and --check agrees', async () => {
   const { rename } = await import('./rename.mjs')
   const root = fixture()
-  rename(root)
+  rename(root, { patches: [] })
   const before = read(root, 'hooks/register.tsx') + read(root, '.claude-plugin/plugin.json') + read(root, 'types/index.d.ts')
-  assert.deepEqual(rename(root).changed, [])
+  assert.deepEqual(rename(root, { patches: [] }).changed, [])
   assert.equal(read(root, 'hooks/register.tsx') + read(root, '.claude-plugin/plugin.json') + read(root, 'types/index.d.ts'), before)
-  execFileSync(process.execPath, [SCRIPT, '--check', '--root', root])
+  execFileSync(process.execPath, [SCRIPT, '--check', '--no-patches', '--root', root])
 })
 
 test('--check on an un-renamed tree changes nothing and exits 1, naming the files', () => {
   const root = fixture()
-  const run = spawnSync(process.execPath, [SCRIPT, '--check', '--root', root], { encoding: 'utf8' })
+  const run = spawnSync(process.execPath, [SCRIPT, '--check', '--no-patches', '--root', root], { encoding: 'utf8' })
   assert.equal(run.status, 1)
   assert.match(run.stdout + run.stderr, /hooks\/register\.tsx/)
   assert.match(read(root, 'hooks/register.tsx'), /plugin: 'skins'/)
@@ -99,18 +99,44 @@ test('--check on an un-renamed tree changes nothing and exits 1, naming the file
 test('a new release number moves an already renamed version', async () => {
   const { rename } = await import('./rename.mjs')
   const root = fixture()
-  rename(root)
+  rename(root, { patches: [] })
   writeFileSync(join(root, 'scripts/ghillie/release.json'), '{ "n": 4 }\n')
-  assert.deepEqual(rename(root).changed, ['.claude-plugin/plugin.json'])
+  assert.deepEqual(rename(root, { patches: [] }).changed, ['.claude-plugin/plugin.json'])
   assert.equal(JSON.parse(read(root, '.claude-plugin/plugin.json')).version, '0.5.16-ghillie.4')
 })
 
 test('an anchor upstream moved fails loudly, naming the rule and the file', async () => {
   const { rename } = await import('./rename.mjs')
   const noState = fixture({ 'types/index.d.ts': "declare module 'claude-code' {\n  interface EngineInterface {\n    skins: {}\n  }\n}\n" })
-  assert.throws(() => rename(noState), /state key: anchor missing in types\/index\.d\.ts/)
+  assert.throws(() => rename(noState, { patches: [] }), /state key: anchor missing in types\/index\.d\.ts/)
   const noCount = fixture({ 'tests/logic.test.ts': "test('count', () => {})\n" })
-  assert.throws(() => rename(noCount), /skin count: anchor missing in tests\/logic\.test\.ts/)
+  assert.throws(() => rename(noCount, { patches: [] }), /skin count: anchor missing in tests\/logic\.test\.ts/)
   const noUrl = fixture({ 'hooks/updates.ts': 'export const LATEST_URL = "elsewhere"\n' })
-  assert.throws(() => rename(noUrl), /update url: anchor missing in hooks\/updates\.ts/)
+  assert.throws(() => rename(noUrl, { patches: [] }), /update url: anchor missing in hooks\/updates\.ts/)
+})
+
+test('patches: applied once from upstream\'s text, skipped when already there, loud when the anchor moved', async () => {
+  const { rename } = await import('./rename.mjs')
+  const root = fixture({ 'hooks/svg-kit.ts': 'const a = 1\nconst shell = `<g>${body}</g>`\n' })
+  const patches = [{ file: 'hooks/svg-kit.ts', name: 'card fill', from: '`<g>${body}</g>`', to: '`<g><rect/>${body}</g>`' }]
+
+  assert.ok(rename(root, { patches }).changed.includes('hooks/svg-kit.ts'))
+  assert.match(read(root, 'hooks/svg-kit.ts'), /<g><rect\/>\$\{body\}<\/g>/)
+  assert.deepEqual(rename(root, { patches }).changed, [], 'a second run finds its own text and leaves it')
+
+  // Upstream rewrote the line: neither text is there.
+  writeFileSync(join(root, 'hooks/svg-kit.ts'), 'const shell = somethingElse()\n')
+  assert.throws(() => rename(root, { patches }), /patch "card fill": anchor missing in hooks\/svg-kit\.ts/)
+  // Upstream removed the file.
+  const gone = [{ file: 'hooks/no-such-file.ts', name: 'lost', from: 'a', to: 'b' }]
+  assert.throws(() => rename(root, { patches: gone }), /patch "lost": hooks\/no-such-file\.ts is missing/)
+})
+
+test('a patch whose new text contains its old text is still applied only once', async () => {
+  const { rename } = await import('./rename.mjs')
+  const root = fixture({ 'README.md': '<h1>skins</h1>\n' })
+  const patches = [{ file: 'README.md', name: 'fork section', from: '<h1>skins</h1>', to: '# Ghillie Suit\n\n<h1>skins</h1>' }]
+  rename(root, { patches })
+  rename(root, { patches })
+  assert.equal(read(root, 'README.md'), '# Ghillie Suit\n\n<h1>skins</h1>\n')
 })

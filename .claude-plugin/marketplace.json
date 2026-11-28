@@ -10,6 +10,11 @@
       "name": "ghillie-suit",
       "source": "./",
       "description": "Skins for Claude Code, forked: filled cards, skin words on the desktop, the ii-board and night-owl-plum skins and a long word list. /skin swaps skins live."
+    },
+    {
+      "name": "plan-tax",
+      "source": "./plan-tax",
+      "description": "Context and plan limits as bars above the prompt, what a cold cache send would add, the prompt cache countdown, and a sparkline of the session."
     }
   ]
 }

@@ -1,3 +1,30 @@
+# Ghillie Suit
+
+A tracking fork of [Skins](https://github.com/hellosverre/claude-skins) by hellosverre (MIT). Everything Skins
+draws, Ghillie Suit draws; upstream's README follows below, unchanged, and its commands (`/skin …`) are the same.
+
+What the fork adds:
+
+- **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
+- **Two skins:** `ii-board` and `night-owl-plum`, both on plum cards, both keeping red, orange, yellow and green
+  for statuses and using cool hues and hot pink for everything else.
+- **A long word list** for the spinner and the turn footer (`hooks/ghillie-words.ts`), shown beside the desktop
+  spinner too for skins that ask for it. The design tool takes up to 200 words a skin instead of 12.
+- **plan-tax**, a companion mod in `plan-tax/`: context and plan limits as bars above the prompt.
+
+Install both from this repository's marketplace, in place of Skins:
+
+    claude plugin marketplace add MikeRompel/ghillie-suit
+    claude plugin install ghillie-suit@ghillie-mods
+    claude plugin install plan-tax@ghillie-mods
+
+For cloud sessions, add the same repository at claude.ai/customize/plugins (Add, then Add marketplace).
+
+How the fork stays mergeable: upstream's files are renamed by `scripts/ghillie/rename.mjs`, never by hand, and
+`scripts/ghillie/sync.ps1` merges a new upstream release. The design, plan and sync log are in `docs/ghillie/`.
+
+---
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/brand/banner-light.svg">
