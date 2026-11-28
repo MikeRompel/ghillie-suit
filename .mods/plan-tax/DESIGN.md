@@ -1,6 +1,6 @@
 # plan-tax: design
 
-The design for plan-tax is part of Ghillie Suit's: `../docs/ghillie/design.md`, sections "Colour rules" and
+The design for plan-tax is part of Ghillie Suit's: `../../docs/ghillie/design.md`, sections "Colour rules" and
 "Decided 2026-11-28", and the plan beside it. In short:
 
 - **Why:** on a subscription, dollars are a yardstick and not the bill. What is spent is a share of the 5-hour and

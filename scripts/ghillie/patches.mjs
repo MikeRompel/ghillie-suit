@@ -4,6 +4,8 @@
 // naming itself: upstream moved the anchor, and that patch needs a person.
 //
 // Each patch: the file, a short name, the text upstream has (`from`), and what it becomes (`to`).
+// To change a patch that is already applied, put upstream's file back first (git show upstream/main:<file> > <file>)
+// and run rename.mjs: a patch whose new text contains its old text would otherwise be applied a second time.
 
 const README_SECTION = `# Ghillie Suit
 
@@ -17,7 +19,7 @@ What the fork adds:
   for statuses and using cool hues and hot pink for everything else.
 - **A long word list** for the spinner and the turn footer (\`hooks/ghillie-words.ts\`), shown beside the desktop
   spinner too for skins that ask for it. The design tool takes up to 200 words a skin instead of 12.
-- **plan-tax**, a companion mod in \`plan-tax/\`: context and plan limits as bars above the prompt.
+- **plan-tax**, a companion mod in \`.mods/plan-tax/\`: context and plan limits as bars above the prompt.
 
 Install both from this repository's marketplace, in place of Skins:
 

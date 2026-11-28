@@ -72,8 +72,8 @@ From the Ghillie Suit marketplace:
 
 ## Tests
 
-    claude plugin test plan-tax
-    claude plugin validate plan-tax
+    claude plugin test .mods/plan-tax
+    claude plugin validate .mods/plan-tax
 
 ## Prices
 

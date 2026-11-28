@@ -69,9 +69,9 @@ try {
     Invoke-Check "rename script tests" { & node --test scripts/ghillie/rename.test.mjs | Out-Null }
     Invoke-Check "rename is idempotent" { & node scripts/ghillie/rename.mjs --check | Out-Null }
     Invoke-Check "Ghillie Suit tests (upstream's suite and ours)" { & claude plugin test . | Out-Null }
-    Invoke-Check "plan-tax tests" { & claude plugin test plan-tax | Out-Null }
+    Invoke-Check "plan-tax tests" { & claude plugin test .mods/plan-tax | Out-Null }
     Invoke-Check "Ghillie Suit manifest" { & claude plugin validate . | Out-Null }
-    Invoke-Check "plan-tax manifest" { & claude plugin validate plan-tax | Out-Null }
+    Invoke-Check "plan-tax manifest" { & claude plugin validate .mods/plan-tax | Out-Null }
 }
 catch {
     Add-LogLine "| $date | $upstream | $behind | needs a person | merged and renamed, but: $($_.Exception.Message) |"
