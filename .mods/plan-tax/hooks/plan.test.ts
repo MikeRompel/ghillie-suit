@@ -196,3 +196,25 @@ test('sparkSvg: one rounded bar per slot in the given colour, the tallest full h
   expect(svg).toContain('height="16" rx="1.5" fill="#da70d6"')
   expect(svg).toContain('fill-opacity="0.35"')
 })
+
+test('addSample: once calibrated, a turn that cannot be this session\'s own is left out', async () => {
+  // Calibrated at 4 % per dollar over ten turns of $0.05.
+  const cal: Calibration = { dp: 2, dusd: 0.5, turns: 10 }
+  // Another session (or an in-process resume) moved the window a whole 3 % during a 5-cent turn: 15 times the rate.
+  expect(addSample(cal, { dp: 3, dusd: 0.05 })).toEqual(cal)
+  // A resumed session's restored cost arrives as one turn of $40: 800 times an ordinary turn.
+  expect(addSample(cal, { dp: 0.2, dusd: 40 })).toEqual(cal)
+  // Ordinary turns still count, a coarse one-tenth step on a tiny turn included.
+  expect(addSample(cal, { dp: 0.2, dusd: 0.05 }).turns).toBe(11)
+  expect(addSample(cal, { dp: 0.1, dusd: 0.004 }).turns).toBe(11)
+  // Before calibration there is no rate to judge by, so everything counts.
+  expect(addSample({ dp: 0.2, dusd: 0.05, turns: 1 }, { dp: 3, dusd: 0.05 }).turns).toBe(2)
+})
+
+test('fullNote: says nothing in a window\'s first twentieth, where one turn would extrapolate to an alarm', async () => {
+  const now = 1_000_000_000_000
+  // A 5-hour window one minute old, 1 % used: "full in 1h39m" would be noise.
+  expect(fullNote('five_hour', 1, now + 5 * HOUR - MIN, now)).toBe('')
+  // Fifteen minutes in (a twentieth of the window) it speaks: 10 % in 15 minutes fills in 2h15m, before the reset.
+  expect(fullNote('five_hour', 10, now + 5 * HOUR - 15 * MIN, now)).toBe('full in 2h15m')
+})

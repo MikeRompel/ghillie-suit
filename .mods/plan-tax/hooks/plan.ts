@@ -12,6 +12,14 @@ export const CALIBRATED_TURNS = 8
 /** Adds a turn to a window's calibration. A percent drop is a window reset; a free turn says nothing. Both are skipped. */
 export function addSample(c: Calibration, s: Sample): Calibration {
   if (!(s.dusd > 0) || s.dp < 0) return c
+  if (c.turns >= CALIBRATED_TURNS && c.dusd > 0) {
+    // The window is the whole account's; the dollars are this session's. Once there is a rate to judge by, a
+    // turn that cannot be this session's own is left out rather than averaged in:
+    // a whole percent or more in one turn, several times what the turn's spend explains (another session's use),
+    if (s.dp >= 1 && s.dp > 5 * (c.dp / c.dusd) * s.dusd) return c
+    // or far more spend than a turn makes (a resumed session's restored cost arriving at once).
+    if (s.dusd > 20 * (c.dusd / c.turns)) return c
+  }
   return { dp: c.dp + s.dp, dusd: c.dusd + s.dusd, turns: c.turns + 1 }
 }
 
@@ -237,6 +245,8 @@ export function fullNote(kind: string, percentUsed: number, resetsAt: number | u
   const left = resetsAt - now
   const elapsed = length - left
   if (left <= 0 || elapsed <= 0) return ""
+  // In a window's first twentieth one turn extrapolates to an alarm; say nothing until there is a rate worth the name.
+  if (elapsed < length / 20) return ""
   if (percentUsed <= 0) return ""
   const toFull = ((100 - percentUsed) / percentUsed) * elapsed
   return toFull < left ? `full in ${fmtDuration(toFull)}` : ""

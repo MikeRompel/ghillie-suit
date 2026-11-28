@@ -4,7 +4,7 @@ export type PlanWindow = {
   percentUsed: number
   /** The cold write as percent of this window, or null before calibration or without a price row. */
   coldPercent: number | null
-  /** "full in 1h20m", "lasts to reset", or "" when it cannot be told. */
+  /** "full in 1h20m" when the window would fill before it resets, else "". */
   note: string
   /** The context bar's status colour from 80 % and 90 %, else null. */
   tone: 'yellow' | 'red' | null

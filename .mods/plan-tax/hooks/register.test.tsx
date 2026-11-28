@@ -51,12 +51,13 @@ function mockStore(on: On): Map<string, unknown> {
 }
 
 /** The engine beneath the mod: a store, a clock that moves only when told, the command list and the session. */
-function world(on: On, options: { seeded?: boolean } = {}) {
+function world(on: On, options: { seeded?: boolean; skinFrom?: string } = {}) {
   const store = mockStore(on)
   // Most tests are about the band, so the look counts as already seeded unless a test says otherwise.
   if (options.seeded !== false) store.set('seeded', 1)
   const clock = mock.clock(on, { now: T0 })
   on('command.register', () => ({ value: { command: 'plan-tax' } }))
+  on('command.list', () => ({ value: [{ name: 'skin', description: 'Skins', source: 'plugin', plugin: options.skinFrom ?? 'ghillie-suit' }] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   return { store, clock }
@@ -314,4 +315,70 @@ test('/plan-tax seed applies the look again', async ($, on) => {
   expect(ran).toEqual(['skin ii-board', 'skin band off'])
   expect(answer.text).toContain('ii-board')
   expect(store.get('seeded')).toBe(1)
+})
+
+test('the look is seeded only where /skin is Ghillie Suit\'s own: upstream Skins is left exactly as it is', async ($, on) => {
+  const { store, clock } = world(on, { seeded: false, skinFrom: 'skins' })
+  const ran: string[] = []
+  on('session.usage', () => usageAt(10, 1))
+  on('command.run', (_, e) => {
+    ran.push(`${e.command} ${e.args}`)
+    return { text: 'unknown skin "ii-board"' }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(5 * 60000)
+  // Nothing was run, so their ring band is still on and no error line was printed; nothing is recorded either,
+  // so the look is applied the first session after they switch to Ghillie Suit.
+  expect(ran).toEqual([])
+  expect(store.get('seeded')).toBeUndefined()
+
+  const answer = await runPlanTax($, 'seed')
+  await clock.advance(5)
+  expect(ran).toEqual([])
+  expect(answer.text).toContain('Ghillie Suit')
+})
+
+test('/clear and /resume start the session figures over, and a resumed cost is not taken for one turn\'s spend', async ($, on) => {
+  let usd = 1
+  const { store } = world(on)
+  store.set('cal.five_hour', { dp: 2, dusd: 0.5, turns: 10 })
+  on('session.usage', () => usageAt(10, usd))
+  on('classic.SessionStart', () => ({}) as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  usd = 1.05
+  await $.turn.complete(turn())
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /re-writes/ }))?.text).toContain('cache hit 99%')
+
+  // The person resumes another conversation in this process: its restored cost is far higher.
+  usd = 50
+  await $.classic.SessionStart({ source: 'resume' } as never)
+  const fresh = (await ui.find({ type: 'Text', text: /re-writes/ }))?.text ?? ''
+  expect(fresh).not.toContain('cache hit')
+  expect(fresh).not.toContain('cold in')
+
+  // Its first turn is measured from the resumed figure, not from the old session's.
+  usd = 50.05
+  await $.turn.complete(turn())
+  const cal = store.get('cal.five_hour') as { dusd: number; turns: number }
+  expect(cal.turns).toBe(12)
+  expect(cal.dusd).toBeLessThan(1)
+  await ui.unmount()
+})
+
+test('a subagent\'s turn does not change the model the cold send is priced by', async ($, on) => {
+  const { store } = world(on)
+  store.set('cal.five_hour', { dp: 8, dusd: 1, turns: 10 })
+  on('session.usage', () => usageAt(10, 1))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.turn.complete(turn())
+  await $.turn.complete({ ...turn('claude-haiku-4-5'), agentId: 'a1' })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  // Still Fable's $20 per million: 180k tokens is $3.60, 2880 bp at 8 % per dollar.
+  expect((await ui.find({ type: 'Text', text: /Usage \(5h\)/ }))?.text).toContain('+2880 bp')
+  await ui.unmount()
 })

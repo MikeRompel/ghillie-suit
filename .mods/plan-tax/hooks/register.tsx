@@ -62,6 +62,8 @@ type Mem = {
   promptTokens: number
   /** When the main loop's last turn ended: the prompt cache's hour runs from here. */
   lastTurnAt: number | null
+  /** The session's own start, as the engine counts it; it moves on /clear, which is how a new conversation is told. */
+  startedAt: number | null
 }
 
 const STORE_PREFIX = 'cal.'
@@ -94,6 +96,9 @@ async function cacheTax($: EngineInterface): Promise<{ cold: boolean | null; col
 async function refresh($: EngineInterface, mem: Mem, sample: boolean): Promise<void> {
   const u = await $.session.usage()
   const now = await $.clock.now()
+  // A new conversation in this process (/clear): its figures are its own.
+  if (mem.startedAt !== null && u.startedAt !== mem.startedAt) forgetSession(mem)
+  mem.startedAt = u.startedAt
   const percents: Record<string, number> = {}
   for (const l of u.rateLimits) percents[l.kind] = l.percentUsed
   const snapshot: Snapshot = { usd: u.cost?.usd ?? 0, percents }
@@ -188,12 +193,24 @@ async function resetCalibration($: EngineInterface, mem: Mem): Promise<void> {
   mem.turnBp.length = 0
 }
 
+/** Whether the /skin command here is Ghillie Suit's own, and not upstream Skins' (which has no ii-board skin). */
+async function hasGhillieSkin($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.command.list()).some(command => command.name === 'skin' && command.plugin === 'ghillie-suit')
+  } catch {
+    return false
+  }
+}
+
 /**
- * Applies Ghillie Suit's look through /skin. Upstream's defaults stay in its code (its tests pin them), so this
- * is how a fresh install, or a cloud session with an empty store, gets ours. Answers whether /skin could be run;
- * where it cannot (no Skins or Ghillie Suit here) nothing is recorded and the next session tries again.
+ * Applies Ghillie Suit's look through its /skin command. Upstream's defaults stay in its code (its tests pin
+ * them), so this is how a fresh install, or a cloud session with an empty store, gets ours. Only where /skin is
+ * Ghillie Suit's own: against upstream Skins nothing is run, so its ring band stays on and no error line is
+ * printed. Answers whether the look was applied; where it was not, nothing is recorded and the next session
+ * tries again.
  */
 async function seedLook($: EngineInterface): Promise<boolean> {
+  if (!(await hasGhillieSkin($))) return false
   try {
     for (const args of SEED_COMMANDS) await $.command.run({ command: 'skin', args })
   } catch {
@@ -203,24 +220,42 @@ async function seedLook($: EngineInterface): Promise<boolean> {
   return true
 }
 
+/** The figures that belong to one conversation: gone on /clear, /resume and /branch. The calibration stays. */
+function forgetSession(mem: Mem): void {
+  mem.last = null
+  mem.cacheRead = 0
+  mem.promptTokens = 0
+  mem.lastTurnAt = null
+  mem.turnBp.length = 0
+}
+
+/** The bar colour the person chose, from the store: session state goes back to its defaults on /clear. */
+async function loadColor($: EngineInterface): Promise<void> {
+  const saved = await $.store.get('color')
+  if (isPreset(saved)) await update($, colorAtom, () => saved)
+}
+
 async function setColor($: EngineInterface, name: PresetName): Promise<void> {
   await $.store.set('color', name)
   await update($, colorAtom, () => name)
 }
 
 export const register: Register = on => {
-  const mem: Mem = { last: null, model: null, coldWritesSeen: 0, turnBp: [], cacheRead: 0, promptTokens: 0, lastTurnAt: null }
+  const mem: Mem = { last: null, model: null, coldWritesSeen: 0, turnBp: [], cacheRead: 0, promptTokens: 0, lastTurnAt: null, startedAt: null }
   let ticker: { cancel: () => void } | null = null
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | seed' })
-    const saved = await $.store.get('color')
-    if (isPreset(saved)) await update($, colorAtom, () => saved)
-    await refresh($, mem, false)
+    // A failure here must not cost the session its timer or its seed.
+    try {
+      await loadColor($)
+      await refresh($, mem, false)
+    } catch (error) {
+      $.ui.log(`plan-tax: first draw failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
+    }
     if ((await $.store.get(SEED_KEY)) === undefined) {
-      $.clock.after(SEED_DELAY_MS, () => {
-        void seedLook($).catch(() => {})
-      })
+      // The timer's dispatch lasts as long as the work it returns, so the second command is not cut off.
+      $.clock.after(SEED_DELAY_MS, () => seedLook($).catch(() => false))
     }
     ticker?.cancel()
     ticker = $.clock.every(TICK_MS, () => {
@@ -229,10 +264,19 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // /clear, /resume and /branch reset session state to its defaults and skip session.start.
+  on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
+    forgetSession(mem)
+    await loadColor($)
+    await refresh($, mem, false)
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
-    if (e.usage?.model) mem.model = e.usage.model
-    // The main loop's turns keep the main prompt cache; a subagent's have a cache of their own.
+    // The main loop's turns keep the main prompt cache and set the model a cold send is priced by; a subagent
+    // has a model and a cache of its own.
     if (e.usage && e.agentId === undefined) {
+      mem.model = e.usage.model
       mem.cacheRead += e.usage.cache_read_input_tokens
       mem.promptTokens += e.usage.input_tokens + e.usage.cache_read_input_tokens + e.usage.cache_creation_input_tokens
       mem.lastTurnAt = await $.clock.now()
@@ -258,13 +302,14 @@ export const register: Register = on => {
       return { text: 'plan-tax: calibration cleared; it rebuilds over the next turns.' }
     }
     if (arg === 'seed') {
+      if (!(await hasGhillieSkin($))) return { text: "plan-tax: Ghillie Suit's /skin is not here, so there is no look to apply." }
       // A command cannot run another from inside its own run, so the look is applied a moment later.
-      await $.store.set(SEED_KEY, 0)
-      $.clock.after(1, () => {
-        void seedLook($).then(applied => {
-          if (!applied) $.ui.toast('plan-tax: /skin is not available here, so the look was not applied.')
-        })
-      })
+      await $.store.delete(SEED_KEY)
+      $.clock.after(1, () =>
+        seedLook($).then(applied => {
+          if (!applied) $.ui.toast('plan-tax: the look could not be applied.')
+        }),
+      )
       return { text: 'plan-tax: applying the look: /skin ii-board, then /skin band off.' }
     }
     if (arg.startsWith('color')) {
@@ -319,21 +364,22 @@ export const register: Register = on => {
     })
 
     // Work a press starts is abandoned when the press ends, so each of these starts its work from a timer, in a
-    // dispatch of its own (the way Skins runs its Compact button).
+    // dispatch of its own that returns the work (the way Skins runs its Compact button).
     const recap = () => {
-      $.clock.after(1, () => {
-        void $.prompt.submit({ text: RECAP_PROMPT }).catch((error: unknown) => $.ui.toast(`Recap failed: ${error instanceof Error ? error.message : String(error)}`))
-      })
+      $.clock.after(1, () =>
+        $.prompt.submit({ text: RECAP_PROMPT }).catch((error: unknown) => $.ui.toast(`Recap failed: ${error instanceof Error ? error.message : String(error)}`)),
+      )
     }
     const isCompacting = (await read($, compactingAtom)) === true
     const compact = () => {
       void update($, compactingAtom, () => true)
-      $.clock.after(1, () => {
-        void $.command
+      // The timer returns the run, so its dispatch lasts until the compaction ends.
+      $.clock.after(1, () =>
+        $.command
           .run({ command: 'compact' })
           .catch((error: unknown) => $.ui.toast(`Compacting failed: ${error instanceof Error ? error.message : String(error)}`))
-          .finally(() => update($, compactingAtom, () => false))
-      })
+          .finally(() => update($, compactingAtom, () => false)),
+      )
     }
     const cacheControls = e.props.isWorking || isCompacting ? [] : [<Button key="compact" label="Compact" onPress={compact} />]
 
