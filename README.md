@@ -10,7 +10,9 @@ What the fork adds:
 
 - **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
 - **Two skins:** `ii-board` and `night-owl-plum`, both on plum cards, both keeping red, orange, yellow and green
-  for statuses and using cool hues and hot pink for everything else.
+  for statuses and using cool hues and hot pink for everything else. Under them a number in code, the path of a
+  file the turn created or edited, and a decision node in a chart take a cool colour too (upstream uses warning
+  yellow and success green there); upstream's own skins are drawn as upstream draws them.
 - **A long word list** for the spinner and the turn footer (`hooks/ghillie-words.ts`). On the desktop, a skin
   that asks for it shows one of those words where the app would only say "Working"; a step that says what it is
   doing keeps saying it. The design tool takes up to 200 words a skin instead of 12.

@@ -7,8 +7,13 @@ import { resolveSkin } from '../hooks/custom'
 import { DESIGN_TOOL } from '../hooks/designer'
 import { pick } from '../hooks/format'
 import { DONE, SPINNER } from '../hooks/ghillie-words'
+import { parseMermaid } from '../hooks/mermaid'
+import type { Flow } from '../hooks/mermaid'
+import { chartSvg } from '../hooks/svg-chart'
+import { codeSvg } from '../hooks/svg-code'
 import { svgCard } from '../hooks/svg-kit'
 import { SKINS } from '../hooks/themes'
+import iiBoard from '../hooks/themes/ghillie-ii-board'
 import nightOwl from '../hooks/themes/night-owl'
 import noir from '../hooks/themes/noir'
 
@@ -174,4 +179,95 @@ test('the bare desktop word changes from turn to turn, and holds still within on
   const words = new Set(Array.from({ length: 20 }, (_, turn) => pick(SPINNER, String(1_700_000_000_000 + turn * 61_000))))
   expect(words.size).toBeGreaterThanOrEqual(15)
   expect(pick(SPINNER, '1700000000000')).toBe(pick(SPINNER, '1700000000000'))
+})
+
+test('our skins name a colour for what is not a status: a number, a touched path, a decision node', () => {
+  for (const name of ['ii-board', 'night-owl-plum']) {
+    const palette = resolveSkin(name, {})?.palette
+
+    for (const slot of ['number', 'created', 'edited', 'decision'] as const) {
+      const colour = palette?.[slot]
+
+      if (colour === undefined) {
+        throw new Error(`${name} has no ${slot} colour`)
+      }
+
+      const { hue, saturation } = hueOf(colour)
+      expect(saturation < 0.25 || (hue >= 165 && hue <= 345), `${name} ${slot} ${colour} (hue ${Math.round(hue)}) is a cool hue, a pink or a neutral`).toBe(true)
+    }
+  }
+
+  // A skin made from one of ours keeps them.
+  expect(resolveSkin('my-board', { 'my-board': { name: 'my-board', label: 'Mine', base: 'ii-board', palette: {}, spinner: [], done: [] } })?.palette.number).toBe(iiBoard.palette.number)
+})
+
+test('a number in code and a decision node are off the status hues under our skins; upstream skins keep their own', () => {
+  const ours = codeSvg('const n = 42', 'ts', iiBoard.palette, 600).source
+  expect(ours).toContain(`fill:${iiBoard.palette.number}`)
+  expect(ours).not.toContain(iiBoard.palette.warn)
+  expect(codeSvg('const n = 42', 'ts', noir.palette, 600).source).toContain(`fill:${noir.palette.warn}`)
+
+  const flow = parseMermaid('flowchart TD\n  A[Start] --> B{Ok?}') as Flow
+  const chart = chartSvg(flow, iiBoard.palette, 640)?.source ?? ''
+  expect(chart).toContain(`stroke="${iiBoard.palette.decision}"`)
+  expect(chart).not.toContain(iiBoard.palette.warn)
+  expect(chartSvg(flow, noir.palette, 640)?.source ?? '').toContain(`stroke="${noir.palette.warn}"`)
+})
+
+type Drawn = { props: Record<string, unknown>; children?: readonly unknown[] }
+
+/** The colour of the run that is exactly `text`, anywhere under a drawn node. */
+function colourOf(node: unknown, text: string): unknown {
+  const element = node as Drawn | undefined
+
+  if (element?.children?.length === 1 && element.children[0] === text) {
+    return element.props.color
+  }
+
+  for (const child of element?.children ?? []) {
+    const found = colourOf(child, text)
+
+    if (found !== undefined) {
+      return found
+    }
+  }
+
+  return undefined
+}
+
+test('a file this turn created or edited is named in a cool hue under our skins, in rows and in prose', async ($, on) => {
+  stubEngine(on)
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: { command: 'skin' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__ghillie-suit__design' } }))
+  on('config.list', () => ({ value: [] }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('tool.call', (_, e) =>
+    e.tool === 'Write'
+      ? { result: { type: 'create', filePath: '/work/src/new.ts', content: 'x', structuredPatch: [], originalFile: null } }
+      : { result: { filePath: '/work/src/old.ts', structuredPatch: [], oldString: 'a', newString: 'b', originalFile: 'a', userModified: false, replaceAll: false } },
+  )
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await runSkin($, 'ii-board')
+  await $.turn.start({ text: 'go', turnId: 't1' } as never)
+  await $.tool.call({ tool: 'Write', file_path: '/work/src/new.ts', content: 'x' })
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/old.ts', old_string: 'a', new_string: 'b' })
+
+  const prose = await $.ui.mount({
+    ...SITE,
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    requestId: 'm1',
+    props: { text: 'Made src/new.ts and changed src/old.ts:4, left src/other.ts alone.', isFirstOfReply: true },
+  })
+  const line = await prose.find({ type: 'Text', text: /Made/ })
+  expect(colourOf(line, 'src/new.ts')).toBe(iiBoard.palette.created)
+  expect(colourOf(line, 'src/old.ts:4')).toBe(iiBoard.palette.edited)
+  expect(colourOf(line, 'src/other.ts')).toBe(iiBoard.palette.read)
+  await prose.unmount()
+
+  const call = { tool_use_id: 'tu9', tool: 'Read', input: { file_path: '/work/src/old.ts' }, isRunning: false, isErrored: false, isInterrupted: false }
+  const row = await $.ui.mount({ ...SITE, surface: 'terminal', component: 'ToolUse', requestId: 'tu9', props: call })
+  expect(colourOf(await row.find({ type: 'Text', text: /Read/ }), '  src/old.ts')).toBe(iiBoard.palette.edited)
+  await row.unmount()
 })

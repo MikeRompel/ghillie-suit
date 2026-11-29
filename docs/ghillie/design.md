@@ -254,6 +254,12 @@ These bind every colour either mod draws, and every skin we ship.
   violet and their tints, plus hot pink. Not red-violet itself.
 - **Tints carry amounts.** A second quantity on the same mark, such as what a cold send adds to a usage bar, is a
   lighter tint of that mark's own colour, never a status colour.
+- **Upstream's drawing follows the rule under our skins (Mike, 2026-11-28).** Upstream colours four things that
+  are not statuses with a status colour: a number in a code card (warn), the path of a file the turn edited (warn)
+  or created (ok), in rows and in prose, and a decision node in a Mermaid chart (warn). A palette may now name
+  `number`, `created`, `edited` and `decision`; our two skins do, in cool hues, and a skin that names none is
+  drawn exactly as upstream draws it. Six patches in `scripts/ghillie/patches.mjs`, and one to upstream's test
+  that pins the palette's keys.
 
 Applied so far:
 

@@ -23,6 +23,11 @@ const skin: Skin = {
     ok: '#4ade80',
     err: '#f87171',
     warn: '#facc15',
+    // Not statuses, so not status colours: a number in code, a path this turn created or edited, a decision node.
+    number: '#c4b5fd',
+    created: '#66b8b0',
+    edited: '#8892cd',
+    decision: '#b794f6',
   },
   spinner: SPINNER,
   done: DONE,

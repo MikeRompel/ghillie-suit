@@ -25,7 +25,9 @@ What the fork adds:
 
 - **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
 - **Two skins:** \`ii-board\` and \`night-owl-plum\`, both on plum cards, both keeping red, orange, yellow and green
-  for statuses and using cool hues and hot pink for everything else.
+  for statuses and using cool hues and hot pink for everything else. Under them a number in code, the path of a
+  file the turn created or edited, and a decision node in a chart take a cool colour too (upstream uses warning
+  yellow and success green there); upstream's own skins are drawn as upstream draws them.
 - **A long word list** for the spinner and the turn footer (\`hooks/ghillie-words.ts\`). On the desktop, a skin
   that asks for it shows one of those words where the app would only say "Working"; a step that says what it is
   doing keeps saying it. The design tool takes up to 200 words a skin instead of 12.
@@ -127,5 +129,62 @@ export const PATCHES = [
       '                ? (pick(active.skin.spinner, String(await read($, startedAtom))) ?? e.props.word)\n' +
       '                : e.props.word),\n' +
       '          )',
+  },
+  {
+    file: 'hooks/skin.ts',
+    name: 'colours for what is not a status',
+    from: "export type Palette = Readonly<Record<ColourSlot, string>> & { readonly border?: string }",
+    to:
+      '// Ghillie Suit: four optional colours for things that are not statuses, so a skin can keep ok, warn and err for\n' +
+      '// statuses alone: a number in code, a path this turn created or edited, a decision node in a chart. A skin that\n' +
+      "// leaves one out gets upstream's colour for it.\n" +
+      'export type Palette = Readonly<Record<ColourSlot, string>> & {\n' +
+      '  readonly border?: string\n' +
+      '  readonly number?: string\n' +
+      '  readonly created?: string\n' +
+      '  readonly edited?: string\n' +
+      '  readonly decision?: string\n' +
+      '}',
+  },
+  {
+    file: 'hooks/svg-code.ts',
+    name: 'number colour',
+    from: '    number: palette.warn,',
+    to: '    number: palette.number ?? palette.warn,',
+  },
+  {
+    file: 'hooks/rows.tsx',
+    name: 'touched path colour in rows',
+    from: "touch === 'created' ? palette.ok : touch === 'edited' ? palette.warn : palette.muted",
+    to: "touch === 'created' ? (palette.created ?? palette.ok) : touch === 'edited' ? (palette.edited ?? palette.warn) : palette.muted",
+  },
+  {
+    file: 'hooks/prose.tsx',
+    name: 'touched path colour in prose',
+    from: "  return touch === 'created' ? 'ok' : touch === 'edited' ? 'warn' : 'read'",
+    to:
+      '  const { created, edited } = look.skin.palette\n\n' +
+      "  return touch === 'created' ? (created === undefined ? 'ok' : 'created') : touch === 'edited' ? (edited === undefined ? 'warn' : 'edited') : 'read'",
+  },
+  {
+    file: 'hooks/svg-chart.ts',
+    name: 'decision node colour',
+    from: '  const color = palette[SHAPE_SLOT[node.shape]]',
+    to: "  const color = (node.shape === 'diamond' ? palette.decision : undefined) ?? palette[SHAPE_SLOT[node.shape]]",
+  },
+  {
+    file: 'hooks/chart-rows.tsx',
+    name: 'decision node colour in the terminal',
+    from: '  const color = look.skin.palette[SHAPE_SLOT[shape]]',
+    to: "  const color = (shape === 'diamond' ? look.skin.palette.decision : undefined) ?? look.skin.palette[SHAPE_SLOT[shape]]",
+  },
+  {
+    // Upstream pins every built-in palette to exactly its slots. Ours carry the four optional colours as well,
+    // so the pin is kept for the slots and the four are let through.
+    file: 'tests/logic.test.ts',
+    name: 'every-slot test allows the optional colours',
+    from: '      expect(Object.keys(palette).sort()).toEqual([...slots].sort())',
+    to:
+      "      expect(Object.keys(palette).filter(key => !['number', 'created', 'edited', 'decision'].includes(key)).sort()).toEqual([...slots].sort())",
   },
 ]
