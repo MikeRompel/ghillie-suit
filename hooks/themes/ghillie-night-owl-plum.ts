@@ -22,7 +22,9 @@ const skin: Skin = {
     err: '#ef5350',
     warn: '#ffeb95',
     // Not statuses, so not status colours: a number in code, a path this turn created or edited, a decision node.
-    number: '#c792ea',
+    number: '#ff8bc0',
+    // A keyword in a code card: lighter and brighter than the accent, so it reads on plum.
+    keyword: '#a8c8ff',
     created: '#7fdbca',
     edited: '#82aaff',
     decision: '#c792ea',

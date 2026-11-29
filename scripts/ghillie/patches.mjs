@@ -135,12 +135,14 @@ export const PATCHES = [
     name: 'colours for what is not a status',
     from: "export type Palette = Readonly<Record<ColourSlot, string>> & { readonly border?: string }",
     to:
-      '// Ghillie Suit: four optional colours for things that are not statuses, so a skin can keep ok, warn and err for\n' +
-      '// statuses alone: a number in code, a path this turn created or edited, a decision node in a chart. A skin that\n' +
-      "// leaves one out gets upstream's colour for it.\n" +
+      '// Ghillie Suit: optional colours for things that are not statuses, so a skin can keep ok, warn and err for\n' +
+      '// statuses alone: a number in code, a path this turn created or edited, a decision node in a chart. And one\n' +
+      '// for a keyword in a code card, which upstream draws in the accent. A skin that leaves one out gets\n' +
+      "// upstream's colour for it.\n" +
       'export type Palette = Readonly<Record<ColourSlot, string>> & {\n' +
       '  readonly border?: string\n' +
       '  readonly number?: string\n' +
+      '  readonly keyword?: string\n' +
       '  readonly created?: string\n' +
       '  readonly edited?: string\n' +
       '  readonly decision?: string\n' +
@@ -179,12 +181,41 @@ export const PATCHES = [
     to: "  const color = (shape === 'diamond' ? look.skin.palette.decision : undefined) ?? look.skin.palette[SHAPE_SLOT[shape]]",
   },
   {
-    // Upstream pins every built-in palette to exactly its slots. Ours carry the four optional colours as well,
-    // so the pin is kept for the slots and the four are let through.
+    // Upstream pins every built-in palette to exactly its slots. Ours carry the optional colours as well,
+    // so the pin is kept for the slots and those are let through.
     file: 'tests/logic.test.ts',
     name: 'every-slot test allows the optional colours',
     from: '      expect(Object.keys(palette).sort()).toEqual([...slots].sort())',
     to:
-      "      expect(Object.keys(palette).filter(key => !['number', 'created', 'edited', 'decision'].includes(key)).sort()).toEqual([...slots].sort())",
+      "      expect(Object.keys(palette).filter(key => !['number', 'keyword', 'created', 'edited', 'decision'].includes(key)).sort()).toEqual([...slots].sort())",
+  },
+  {
+    file: 'hooks/svg-code.ts',
+    name: 'keyword colour',
+    from: '    keyword: palette.user,',
+    to: '    keyword: palette.keyword ?? palette.user,',
+  },
+  {
+    // The Copy control laid over a card: the icon, with Copy kept as the control's name.
+    file: 'hooks/rows.tsx',
+    name: 'copy icon on a card',
+    from: '          <Button key={key} label="Copy" plain dimColor onPress={() => copy(text)} />',
+    to:
+      '          <Button key={key} label="Copy" plain dimColor onPress={() => copy(text)}>\n' +
+      "            {'⧉'}\n" +
+      '          </Button>',
+  },
+  {
+    // The Copy control under a block. One that says more than Copy ("Copy as text", "copy reply") keeps its words.
+    file: 'hooks/rows.tsx',
+    name: 'copy icon under a block',
+    from:
+      '    <Box flexDirection="row" justifyContent="flex-end">\n' +
+      '      <Button key={key} label={label} plain dimColor onPress={() => copy(text)} />',
+    to:
+      '    <Box flexDirection="row" justifyContent="flex-end">\n' +
+      '      <Button key={key} label={label} plain dimColor onPress={() => copy(text)}>\n' +
+      "        {label === 'Copy' ? '⧉' : label}\n" +
+      '      </Button>',
   },
 ]
