@@ -1,0 +1,48 @@
+name: Ghillie Suit
+
+# What the fork adds, checked on every pull request to it: the rename script and its tests, that no upstream file was
+# edited by hand, and plan-tax. Upstream's own workflow (ci.yml) still runs upstream's suite. Nothing here talks to
+# the model, needs a secret, or touches the upstream repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghillie-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@latest
+
+      - name: Rename script tests
+        run: node --test scripts/ghillie/rename.test.mjs
+
+      - name: The rename and patches are applied
+        run: node scripts/ghillie/rename.mjs --check
+
+      - name: No upstream file was edited by hand
+        run: |
+          git remote add upstream https://github.com/hellosverre/claude-skins.git
+          git fetch --quiet upstream main
+          node scripts/ghillie/verify.mjs
+
+      - name: plan-tax manifest and tests
+        run: |
+          claude plugin validate .mods/plan-tax
+          claude plugin test .mods/plan-tax

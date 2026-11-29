@@ -36,7 +36,7 @@ const skin = ($: Engine, args: string) =>
   $.command.run({ command: 'skin', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
 
 const reply = (text: string, surface: 'terminal' | 'desktop' = 'terminal', columns = 100, requestId = 'm1') =>
-  ({ plugin: 'skins', viewport: { columns, rows: 30 }, surface, component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true } }) as const
+  ({ plugin: 'ghillie-suit', viewport: { columns, rows: 30 }, surface, component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true } }) as const
 
 type Node = { type?: string; props: Record<string, unknown>; children?: readonly unknown[] }
 

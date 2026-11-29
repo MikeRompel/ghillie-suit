@@ -6,7 +6,7 @@ description: Design or change the person's Claude Code transcript skin with the 
 # Designing a skin
 
 The skins mod redraws this transcript: tool calls on a timeline rail, tables with a header band and
-zebra rows, a shimmering spinner and a turn footer. It gives you one tool, `mcp__skins__design`, and
+zebra rows, a shimmering spinner and a turn footer. It gives you one tool, `mcp__ghillie-suit__design`, and
 every change shows on screen the moment the call returns.
 
 ## Steps

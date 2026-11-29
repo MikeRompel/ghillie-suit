@@ -116,7 +116,7 @@ declare module 'claude-code' {
   }
 
   interface PluginState {
-    skins: {
+    'ghillie-suit': {
       prefs: Prefs
       custom: Record<string, CustomSkin>
       startedAt: number

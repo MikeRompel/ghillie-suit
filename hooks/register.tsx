@@ -36,8 +36,8 @@ import type { Checked, Star } from './updates'
 
 const SETTINGS = 'skins-settings'
 const GALLERY = 'skins-gallery'
-const DESIGN = `mcp__skins__${DESIGN_TOOL.name}`
-const DESIGN_MATCH = /^mcp__skins__design$/
+const DESIGN = `mcp__ghillie-suit__${DESIGN_TOOL.name}`
+const DESIGN_MATCH = /^mcp__ghillie-suit__design$/
 const DESIGN_TOOL_WAIT_MS = 1000
 
 // A longer prompt keeps Claude Code's own drawing, which folds a big paste.
@@ -64,34 +64,34 @@ export const turnKey = (durationMs: number | undefined): string => `d${durationM
 // How often an `auto` theme asks the system again: nothing tells a plugin it changed.
 const APPEARANCE_MS = 5000
 
-const prefsAtom = atom({ plugin: 'skins', key: 'prefs' } as const, DEFAULT_PREFS)
-const customAtom = atom({ plugin: 'skins', key: 'custom' } as const, {})
-const startedAtom = atom({ plugin: 'skins', key: 'startedAt' } as const, 0)
-const frameAtom = atom({ plugin: 'skins', key: 'frame' } as const, 0)
-const turnsAtom = atom({ plugin: 'skins', key: 'turns' } as const, {})
-const durationAtom = atom({ plugin: 'skins', key: 'duration' } as const, -1)
-const editingAtom = atom({ plugin: 'skins', key: 'editing' } as const, 'user' as SkinSlot)
-const lightAtom = atom({ plugin: 'skins', key: 'isLight' } as const, false)
-const imagesAtom = atom({ plugin: 'skins', key: 'images' } as const, false)
+const prefsAtom = atom({ plugin: 'ghillie-suit', key: 'prefs' } as const, DEFAULT_PREFS)
+const customAtom = atom({ plugin: 'ghillie-suit', key: 'custom' } as const, {})
+const startedAtom = atom({ plugin: 'ghillie-suit', key: 'startedAt' } as const, 0)
+const frameAtom = atom({ plugin: 'ghillie-suit', key: 'frame' } as const, 0)
+const turnsAtom = atom({ plugin: 'ghillie-suit', key: 'turns' } as const, {})
+const durationAtom = atom({ plugin: 'ghillie-suit', key: 'duration' } as const, -1)
+const editingAtom = atom({ plugin: 'ghillie-suit', key: 'editing' } as const, 'user' as SkinSlot)
+const lightAtom = atom({ plugin: 'ghillie-suit', key: 'isLight' } as const, false)
+const imagesAtom = atom({ plugin: 'ghillie-suit', key: 'images' } as const, false)
 // Whether a call only looked, so quiet output folds its result away.
-const quietAtom = atom({ plugin: 'skins', key: 'quiet' } as const, false)
-const commandAtom = atom({ plugin: 'skins', key: 'command' } as const, '')
-const usageAtom = atom({ plugin: 'skins', key: 'usage' } as const, { context: null, limits: [] } as UsageSnap)
+const quietAtom = atom({ plugin: 'ghillie-suit', key: 'quiet' } as const, false)
+const commandAtom = atom({ plugin: 'ghillie-suit', key: 'command' } as const, '')
+const usageAtom = atom({ plugin: 'ghillie-suit', key: 'usage' } as const, { context: null, limits: [] } as UsageSnap)
 // The band's countdowns as last drawn; it changes only when one of them reads differently.
-const countdownsAtom = atom({ plugin: 'skins', key: 'countdowns' } as const, {} as Record<string, string>)
-const compactingAtom = atom({ plugin: 'skins', key: 'compacting' } as const, false)
-const pinnedAtom = atom({ plugin: 'skins', key: 'pinned' } as const, false)
-const settleAtom = atom({ plugin: 'skins', key: 'settle' } as const, 0)
+const countdownsAtom = atom({ plugin: 'ghillie-suit', key: 'countdowns' } as const, {} as Record<string, string>)
+const compactingAtom = atom({ plugin: 'ghillie-suit', key: 'compacting' } as const, false)
+const pinnedAtom = atom({ plugin: 'ghillie-suit', key: 'pinned' } as const, false)
+const settleAtom = atom({ plugin: 'ghillie-suit', key: 'settle' } as const, 0)
 // Whether each tool row is open, as the person left it; `auto` opens a failed call.
-const disclosureAtom = atom({ plugin: 'skins', key: 'disclosure' } as const, 'auto' as Disclosure)
+const disclosureAtom = atom({ plugin: 'ghillie-suit', key: 'disclosure' } as const, 'auto' as Disclosure)
 // Whether an opened row shows its answer whole, past the fold.
-const allAtom = atom({ plugin: 'skins', key: 'showAll' } as const, false)
+const allAtom = atom({ plugin: 'ghillie-suit', key: 'showAll' } as const, false)
 // Files this turn created or edited, by absolute path.
-const touchedAtom = atom({ plugin: 'skins', key: 'touched' } as const, {} as Record<string, Touch>)
+const touchedAtom = atom({ plugin: 'ghillie-suit', key: 'touched' } as const, {} as Record<string, Touch>)
 // Per drawing, the blocks the person unfolded.
-const foldsAtom = atom({ plugin: 'skins', key: 'folds' } as const, [] as string[])
+const foldsAtom = atom({ plugin: 'ghillie-suit', key: 'folds' } as const, [] as string[])
 // The main loop's last answer, for `/skin copy`.
-const lastReplyAtom = atom({ plugin: 'skins', key: 'lastReply' } as const, '')
+const lastReplyAtom = atom({ plugin: 'ghillie-suit', key: 'lastReply' } as const, '')
 
 const EDITS = new Set(['Edit', 'MultiEdit', 'Write'])
 const WRITES = new Set([...EDITS, 'NotebookEdit'])
@@ -1268,7 +1268,18 @@ export const register: Register = on => {
       // Calm keeps the app's own, quieter spinner.
       return look.svg === undefined || active.prefs.calm !== null
         ? next(e)
-        : desktopSpinnerRow(look, look.svg, e.props.mode, e.props.message ?? e.props.word)
+        : desktopSpinnerRow(
+            look,
+            look.svg,
+            e.props.mode,
+            // Ghillie Suit: on the desktop the word is the step's own description, or `Working` while the row has
+            // nothing to say. A skin that asks for it puts one of its own words in place of that bare `Working`,
+            // picked by the turn's start time so a turn keeps its word and the next turn draws another.
+            e.props.message ??
+              (active.skin.desktopWords && active.prefs.words !== 'claude' && e.props.word === 'Working'
+                ? (pick(active.skin.spinner, String(await read($, startedAtom))) ?? e.props.word)
+                : e.props.word),
+          )
     }
 
     // words claude keeps Claude Code's own word, whatever the skin says.

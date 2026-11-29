@@ -1,0 +1,20 @@
+{
+  "name": "ghillie-mods",
+  "description": "Ghillie Suit: a tracking fork of Skins for Claude Code with our own skins and words, and plan-tax, the plan-limits band that goes with it.",
+  "owner": {
+    "name": "Mike Rompel",
+    "url": "https://github.com/MikeRompel"
+  },
+  "plugins": [
+    {
+      "name": "ghillie-suit",
+      "source": "./",
+      "description": "Skins for Claude Code, forked: filled cards, skin words on the desktop, the ii-board and night-owl-plum skins and a long word list. /skin swaps skins live."
+    },
+    {
+      "name": "plan-tax",
+      "source": "./.mods/plan-tax",
+      "description": "Context and plan limits as bars above the prompt, what a cold cache send would add, the prompt cache countdown, and a sparkline of the session."
+    }
+  ]
+}

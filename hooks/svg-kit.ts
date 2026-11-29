@@ -2,8 +2,8 @@ import { charWidth } from './markdown'
 import type { Palette } from './skin'
 
 // What every vector card shares: fonts, text measuring and fitting, escaping, and the
-// card shell. Cards have no background of their own: the desktop draws an Svg as an
-// image, so the page shows through, and bands are faint tints of the text colour.
+// card shell. Upstream cards have no background of their own; Ghillie Suit fills them with
+// the skin’s surface colour (svgCard). Bands are faint tints of the text colour.
 
 export const FONT = `ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif`
 export const MONO = `ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace`
@@ -125,7 +125,8 @@ export function svgCard(width: number, height: number, palette: Palette, style: 
     // Sans for text that names no font of its own: a CSS rule on all text would beat the
     // monospace attribute on code, paths and output.
     `<style>text{fill:${palette.fg}}text:not([font-family]){font-family:${FONT}}${MOTION}${style}</style>`,
-    `<g class="card"><g clip-path="url(#${clip})">${body}</g>`,
+    // Ghillie Suit: the skin’s surface colour behind the card’s content, so a card stands off the page.
+    `<g class="card"><g clip-path="url(#${clip})"><rect width="${width}" height="${height}" fill="${palette.surface}"/>${body}</g>`,
     `<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="${RADIUS - 0.5}" fill="none" stroke="${palette.fg}" stroke-opacity=".16"/></g>`,
     `</svg>`,
   ].join('')
