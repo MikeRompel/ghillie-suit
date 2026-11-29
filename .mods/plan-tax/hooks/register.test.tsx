@@ -60,7 +60,18 @@ function world(on: On, options: { seeded?: boolean; skinFrom?: string } = {}) {
   on('command.list', () => ({ value: [{ name: 'skin', description: 'Skins', source: 'plugin', plugin: options.skinFrom ?? 'ghillie-suit' }] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  return { store, clock }
+  // What reaches the screen: toasts and transcript lines, as the engine beneath would draw them.
+  const toasts: string[] = []
+  const logs: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.log', (_, e) => {
+    logs.push(e.text)
+    return { value: undefined }
+  })
+  return { store, clock, toasts, logs }
 }
 
 const svgOf = async (ui: { find: (q: { type: 'Svg' }) => Promise<unknown> }) =>
@@ -381,4 +392,105 @@ test('a subagent\'s turn does not change the model the cold send is priced by', 
   // Still Fable's $20 per million: 180k tokens is $3.60, 2880 bp at 8 % per dollar.
   expect((await ui.find({ type: 'Text', text: /Usage \(5h\)/ }))?.text).toContain('+2880 bp')
   await ui.unmount()
+})
+
+test('Hide says how to bring the band back', async ($, on) => {
+  const { toasts } = world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'hide' })
+  expect(await ui.find({ type: 'Button', key: 'hide' })).toBeUndefined()
+  expect(toasts.join(' ')).toContain('/plan-tax show')
+  await ui.unmount()
+})
+
+const ASKED = {
+  question:
+    'cache-tax: the prompt cache went cold 12m ago. Sending this re-writes up to 180,000 tokens at $20/MTok = $3.60 (a warm turn would have cost $0.36). Keep the cache cold saves $3.60; after Send anyway, keepwarm stays off (/keepwarm to arm it). Send it anyway?',
+  header: 'Cache Tax',
+  options: [
+    { label: 'Send anyway ($3.60)', description: '' },
+    { label: 'Keep the cache cold', description: '' },
+  ],
+  multiSelect: false,
+}
+
+test("Cache Tax's question is asked in plan units, and its answer comes back in the words Cache Tax used", async ($, on) => {
+  const { store } = world(on)
+  store.set('cal.five_hour', { dp: 8, dusd: 1, turns: 10 })
+  on('session.usage', () => usageAt(10, 1))
+  // The dialog beneath: it draws what it is given and answers with the first option's label, keyed by the question.
+  const drawn: Array<{ question: string; labels: string[] }> = []
+  on('tool.call', (_, e) => {
+    const questions = (e as unknown as { questions: Array<typeof ASKED> }).questions
+    const first = questions[0]!
+    drawn.push({ question: first.question, labels: first.options.map(o => o.label) })
+    return { result: { questions, answers: { [first.question]: first.options[0]!.label } } } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const answered = await $.tool.call({ tool: 'AskUserQuestion', questions: [ASKED] })
+
+  expect(drawn[0]?.question).toContain('about 2880 bp of 5h (a warm turn would have cost 290 bp of 5h)')
+  expect(drawn[0]?.question).not.toContain('$')
+  expect(drawn[0]?.labels).toEqual(['Send anyway (2880 bp of 5h)', 'Keep the cache cold'])
+  // Cache Tax compares the answer with its own label, so it gets its own words back, under its own question.
+  const result = answered.result as { questions: Array<typeof ASKED>; answers: Record<string, string> }
+  expect(result.answers).toEqual({ [ASKED.question]: 'Send anyway ($3.60)' })
+  expect(result.questions[0]?.options[0]?.label).toBe('Send anyway ($3.60)')
+})
+
+test("a question that is not Cache Tax's is asked as written", async ($, on) => {
+  const { store } = world(on)
+  store.set('cal.five_hour', { dp: 8, dusd: 1, turns: 10 })
+  on('session.usage', () => usageAt(10, 1))
+  const drawn: string[] = []
+  on('tool.call', (_, e) => {
+    const questions = (e as unknown as { questions: Array<typeof ASKED> }).questions
+    drawn.push(questions[0]!.question)
+    return { result: { questions, answers: {} } } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const mine = { ...ASKED, header: 'Budget', question: 'Spend $3.60 on this?' }
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [mine] })
+  expect(drawn).toEqual(['Spend $3.60 on this?'])
+})
+
+// The dialog beneath: it records what it is asked to draw and answers with the first option's label.
+function dialog(on: On) {
+  const drawn: Array<{ question: string; labels: string[] }> = []
+  on('tool.call', (_, e) => {
+    const questions = (e as unknown as { questions: Array<typeof ASKED> }).questions
+    const first = questions[0]!
+    drawn.push({ question: first.question, labels: first.options.map(o => o.label) })
+    return { result: { questions, answers: { [first.question]: first.options[0]!.label } } } as never
+  })
+  return drawn
+}
+
+test("before the plan share is measured, Cache Tax's dollars are marked as list price and not a bill", async ($, on) => {
+  const { store } = world(on)
+  store.set('cal.five_hour', { dp: 0.3, dusd: 0.1, turns: 3 })
+  on('session.usage', () => usageAt(10, 1))
+  const drawn = dialog(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const answered = await $.tool.call({ tool: 'AskUserQuestion', questions: [ASKED] })
+
+  // The dollars stay, the mark says what they are, and the question is still the last thing read.
+  expect(drawn[0]?.question).toContain('= $3.60 (a warm turn would have cost $0.36)')
+  expect(drawn[0]?.question).toContain('list price, not a bill')
+  expect(drawn[0]?.question).toContain('3/8 turns.) Send it anyway?')
+  expect(drawn[0]?.labels).toEqual(['Send anyway ($3.60)', 'Keep the cache cold'])
+  expect((answered.result as { answers: Record<string, string> }).answers).toEqual({ [ASKED.question]: 'Send anyway ($3.60)' })
+})
+
+test('where there are no plan windows the dollars are the bill, and stay', async ($, on) => {
+  world(on)
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, tokens: 180000, percent: 42 }, rateLimits: [], cost: { usd: 1 } } }))
+  const drawn = dialog(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [ASKED] })
+  expect(drawn).toEqual([{ question: ASKED.question, labels: ['Send anyway ($3.60)', 'Keep the cache cold'] }])
 })

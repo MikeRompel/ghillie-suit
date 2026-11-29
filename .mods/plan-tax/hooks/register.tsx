@@ -22,7 +22,10 @@ import {
   contextTone,
   formatBp,
   fullNote,
+  hasCost,
   hitRate,
+  inPlanUnits,
+  isCacheTaxLine,
   isPreset,
   label,
   median,
@@ -35,6 +38,7 @@ import {
   writePerMTok,
   type Calibration,
   type PresetName,
+  type WindowRate,
 } from './plan'
 
 const BAR_WIDTH = 20
@@ -66,6 +70,10 @@ type Mem = {
   startedAt: number | null
 }
 
+const HIDDEN_TEXT = 'Plan band hidden for this session. /plan-tax show brings it back.'
+/** The chip Cache Tax puts beside its cold-send question. */
+const CACHE_TAX_HEADER = 'Cache Tax'
+
 const STORE_PREFIX = 'cal.'
 /** Set once Ghillie Suit's look has been applied here, so the person's later choices are left alone. */
 const SEED_KEY = 'seeded'
@@ -80,6 +88,82 @@ async function loadCal($: EngineInterface, kind: string): Promise<Calibration> {
   const v = (await $.store.get(STORE_PREFIX + kind)) as Partial<Calibration> | undefined
   if (!v || typeof v.dp !== 'number' || typeof v.dusd !== 'number' || typeof v.turns !== 'number') return FRESH
   return { dp: v.dp, dusd: v.dusd, turns: v.turns }
+}
+
+/**
+ * A text of Cache Tax's in plan units: each dollar cost as its share of the plan windows, by the measured rates.
+ * Where the session has no plan windows the dollars are the bill and stay. Before any window is measured they
+ * stay too, marked as list price (a button's label, `first`, is left as it is: the question beside it carries
+ * the mark). A text with no dollar cost comes back as it went in.
+ */
+async function planUnits($: EngineInterface, text: string, first = false): Promise<string> {
+  if (!hasCost(text)) return text
+  const u = await $.session.usage()
+  if (!u.rateLimits.length) return text
+  const rates: WindowRate[] = []
+  let turns = 0
+  for (const l of u.rateLimits) {
+    const cal = await loadCal($, l.kind)
+    rates.push({ kind: l.kind, rate: rateOf(cal) })
+    turns = Math.max(turns, cal.turns)
+  }
+  if (rates.some(r => r.rate != null)) return inPlanUnits(text, rates, first)
+  if (first) return text
+  const mark = `(Dollars are list price, not a bill: your plan share is not measured yet, ${Math.min(turns, CALIBRATED_TURNS)}/${CALIBRATED_TURNS} turns.)`
+  // A question keeps its question for last.
+  const asked = /^([\s\S]*[.!?]) ([^.!?]+\?)$/.exec(text)
+  return asked ? `${asked[1]} ${mark} ${asked[2]}` : `${text} ${mark}`
+}
+
+/** As much of the ask tool's question as is read here; the rest is carried as the engine typed it. */
+type Question = { question: string; header: string; options: ReadonlyArray<{ label: string }> }
+
+/**
+ * Cache Tax's questions with their dollars in plan units, and each changed text beside the one Cache Tax wrote
+ * (longest first), so its answer can be given back in its own words. Null when nothing changed.
+ */
+async function questionsInPlanUnits<Q extends Question>($: EngineInterface, questions: readonly Q[], isCacheTaxCall: boolean): Promise<{ questions: Q[]; pairs: Array<[string, string]> } | null> {
+  const pairs = new Map<string, string>()
+  const out: Q[] = []
+  for (const q of questions) {
+    if (!isCacheTaxCall && q.header !== CACHE_TAX_HEADER) {
+      out.push(q)
+      continue
+    }
+    const question = await planUnits($, q.question)
+    if (question !== q.question) pairs.set(question, q.question)
+    const options = []
+    for (const o of q.options) {
+      const label = await planUnits($, o.label, true)
+      if (label !== o.label) pairs.set(label, o.label)
+      options.push({ ...o, label })
+    }
+    out.push({ ...q, question, options } as Q)
+  }
+  if (pairs.size === 0) return null
+  return { questions: out, pairs: [...pairs].sort((a, b) => b[0].length - a[0].length) }
+}
+
+/** A value with every changed text put back as Cache Tax wrote it: strings, keys, and all that is nested. */
+function restore(value: unknown, pairs: ReadonlyArray<readonly [string, string]>): unknown {
+  if (typeof value === 'string') {
+    let text = value
+    for (const [changed, original] of pairs) text = text.split(changed).join(original)
+    return text
+  }
+  if (Array.isArray(value)) return value.map(v => restore(v, pairs))
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) out[restore(k, pairs) as string] = restore(v, pairs)
+    return out
+  }
+  return value
+}
+
+/** Hides the band and says how to bring it back: a press on Hide by accident left no way to find out. */
+async function hide($: EngineInterface): Promise<void> {
+  await update($, hiddenAtom, () => true)
+  $.ui.toast(HIDDEN_TEXT)
 }
 
 /** Cache Tax's status, or null where Cache Tax is not installed (its noun is then missing and the call throws). */
@@ -285,16 +369,40 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Cache Tax prices a cold send in dollars at list price. On a subscription nothing is billed: what a cold send
+  // takes is a share of the plan windows, so its lines and its question are shown in that. A failure here leaves
+  // Cache Tax's own words: its guard must never be the worse for this.
+  on('ui.log', async ($, e, next) => {
+    if (next.origin.plugin !== 'cache-tax' && !isCacheTaxLine(e.text)) return next(e)
+    let text = e.text
+    try {
+      text = await planUnits($, e.text)
+    } catch {
+      text = e.text
+    }
+    return next(text === e.text ? e : { ...e, text })
+  })
+
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    const changed = await questionsInPlanUnits($, e.questions, next.origin.plugin === 'cache-tax').catch(() => null)
+    if (changed === null) return next(e)
+    const pairs = changed.pairs
+    const ran = await next({ ...e, questions: changed.questions })
+    // Cache Tax compares the answer with the label it wrote, so the answer goes back in its words.
+    if (ran.deny !== undefined) return ran
+    return { ...ran, result: restore(ran.result, pairs), ...(typeof ran.text === 'string' ? { text: restore(ran.text, pairs) } : {}) } as typeof ran
+  })
+
   on('command.run', { command: 'plan-tax' }, async ($, e) => {
     const arg = e.args.trim()
     if (arg === 'hide') {
       await update($, hiddenAtom, () => true)
-      return { text: 'plan-tax: row hidden for this session. /plan-tax show brings it back.' }
+      return { text: 'plan-tax: band hidden for this session. /plan-tax show brings it back.' }
     }
     if (arg === 'show') {
       await update($, hiddenAtom, () => false)
       await refresh($, mem, false)
-      return { text: 'plan-tax: row shown.' }
+      return { text: 'plan-tax: band shown.' }
     }
     if (arg === 'reset') {
       await resetCalibration($, mem)
@@ -412,7 +520,7 @@ export const register: Register = on => {
           <Box flexDirection="row" columnGap={1}>
             <Button key="recap" label="Recap" onPress={recap} />
             <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
-            <Button key="hide" label="Hide" onPress={() => update($, hiddenAtom, () => true)} />
+            <Button key="hide" label="Hide" onPress={() => hide($)} />
           </Box>
         </Box>
         <Box flexDirection="row" alignItems="center" justifyContent="space-between">
