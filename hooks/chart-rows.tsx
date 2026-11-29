@@ -90,7 +90,7 @@ function nodeBox(look: Look, flow: Flow, id: string) {
   const { Box, Text } = look.ui
   const node = flow.nodes.find(other => other.id === id)
   const shape = node?.shape ?? 'box'
-  const color = look.skin.palette[SHAPE_SLOT[shape]]
+  const color = (shape === 'diamond' ? look.skin.palette.decision : undefined) ?? look.skin.palette[SHAPE_SLOT[shape]]
 
   return (
     <Box borderStyle={SHAPE_BORDER[shape]} borderColor={color} paddingX={1} flexShrink={0}>

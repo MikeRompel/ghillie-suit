@@ -32,7 +32,9 @@ const SLOTS: Partial<Record<RunStyle, keyof Palette>> = {
 function pathSlot(look: Look, text: string): keyof Palette {
   const touch = look.touched === undefined ? undefined : touchOf(look.touched.files, text, look.touched.cwd)
 
-  return touch === 'created' ? 'ok' : touch === 'edited' ? 'warn' : 'read'
+  const { created, edited } = look.skin.palette
+
+  return touch === 'created' ? (created === undefined ? 'ok' : 'created') : touch === 'edited' ? (edited === undefined ? 'warn' : 'edited') : 'read'
 }
 
 function runText(look: Look, run: Run) {

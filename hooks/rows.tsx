@@ -203,7 +203,7 @@ function iconRow(look: Look, Svg: SvgElement, kind: Kind, calls: readonly Call[]
 export function toolRow(look: Look, call: Call, kind: Kind, target: string, meta: Meta, label = toolLabel(call.tool), touch?: Touch) {
   const { Text } = look.ui
   const { palette } = look.skin
-  const targetColor = call.isErrored ? palette.err : touch === 'created' ? palette.ok : touch === 'edited' ? palette.warn : palette.muted
+  const targetColor = call.isErrored ? palette.err : touch === 'created' ? (palette.created ?? palette.ok) : touch === 'edited' ? (palette.edited ?? palette.warn) : palette.muted
 
   if (look.svg !== undefined) {
     const line = (

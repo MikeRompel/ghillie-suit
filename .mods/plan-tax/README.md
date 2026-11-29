@@ -25,7 +25,8 @@ Last 5h ▁▂▂▃▅▇█▆▃▂▁▁▂▄▆▅▃▂▁▁
     and not in a window's first twentieth, where one turn would extrapolate to an alarm.
   - The context bar turns yellow at 80 % and red at 90 %.
   - `Recap` asks Claude for a short recap of the session (this starts a turn). `Colour` cycles the bar colour:
-    orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the band for the session.
+    orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the band for the session and says so in a toast; `/plan-tax show` brings it back, and a new
+    session starts with it shown.
 - **Row two, the prompt cache.** Its hit rate this session, the time until it goes cold (an hour after the last
   turn, or `kept warm 2h10m` while Cache Tax's keepwarm runs), what a cold send would re-write in tokens and in this
   session's ordinary turns, and `Compact`, which runs `/compact`.
@@ -50,6 +51,23 @@ Everything is an estimate from the engine's own figures, never a bill.
 
 Red, orange, yellow and green are kept for statuses: red an error, orange needs input, yellow a warning, green
 success. So the bars are cool hues or pinks, and a second amount on a bar is a lighter tint of the bar's own colour.
+
+## Cache Tax's warnings, in plan units
+
+Cache Tax prices a cold send in dollars at list price: its question before a cold send, and the lines it writes
+after one. On a subscription nothing is billed, so where the session has plan windows this mod shows each of those
+dollar figures as its share of them instead: `$3.60` reads `290 bp of 5h · 40 bp of 7d`, and the button reads
+`Send anyway (290 bp of 5h)`.
+
+- The first figure in a text names every measured window; the ones after it name the first, so a sentence with
+  five figures stays readable.
+- Until a window has a measured rate (eight turns) the dollars stay, marked "list price, not a bill".
+- Where the session has no plan windows (an API key) the dollars are the bill, and stay.
+- The dollar floor of `/cache-tax guard refuse 5` is a setting typed in dollars, and stays in dollars.
+- Cache Tax gets its answer back in its own words, so its guard works as before. `/cache-tax guard test` asks
+  the question on your next message without the cache being cold: the safe way to see it.
+- Not covered: the one line Cache Tax prints after "Keep the cache cold" (`nothing paid ($3.60 saved)`) is its
+  answer to the prompt, which no mod beneath it sees.
 
 ## Commands
 

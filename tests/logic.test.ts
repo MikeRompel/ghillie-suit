@@ -585,7 +585,7 @@ test('every built-in skin names itself once and fills every slot with a colour, 
 
   for (const skin of SKINS) {
     for (const palette of [skin.palette, ...(skin.light === undefined ? [] : [skin.light])]) {
-      expect(Object.keys(palette).sort()).toEqual([...slots].sort())
+      expect(Object.keys(palette).filter(key => !['number', 'created', 'edited', 'decision'].includes(key)).sort()).toEqual([...slots].sort())
       expect(Object.values(palette).every(value => hex.test(value))).toBe(true)
     }
 

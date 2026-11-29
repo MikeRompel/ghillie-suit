@@ -14,7 +14,16 @@ export type Slot = SkinSlot
 export type ColourSlot = Exclude<Slot, 'border'>
 
 // Every slot but `border` is filled by every skin; `border` is only there when a skin sets it.
-export type Palette = Readonly<Record<ColourSlot, string>> & { readonly border?: string }
+// Ghillie Suit: four optional colours for things that are not statuses, so a skin can keep ok, warn and err for
+// statuses alone: a number in code, a path this turn created or edited, a decision node in a chart. A skin that
+// leaves one out gets upstream's colour for it.
+export type Palette = Readonly<Record<ColourSlot, string>> & {
+  readonly border?: string
+  readonly number?: string
+  readonly created?: string
+  readonly edited?: string
+  readonly decision?: string
+}
 
 // The colour a slot paints: `border` follows `muted` until a skin sets it.
 export const colourOf = (palette: Palette, slot: Slot): string => palette[slot] ?? palette.muted

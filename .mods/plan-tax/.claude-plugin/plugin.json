@@ -1,6 +1,6 @@
 {
   "name": "plan-tax",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plan limits as bars above the prompt for Claude subscriptions: context, 5-hour and 7-day usage, what a cold cache send would add, the prompt cache countdown, and a sparkline of the session. The companion to Ghillie Suit.",
   "author": {
     "name": "Mike Rompel",

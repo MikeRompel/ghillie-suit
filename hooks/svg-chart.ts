@@ -219,7 +219,7 @@ function placeRight(flow: Flow, width: number): Map<string, Placed> | null {
 
 function nodeSvg(placed: Placed, palette: Palette): string {
   const { node, x, y, w } = placed
-  const color = palette[SHAPE_SLOT[node.shape]]
+  const color = (node.shape === 'diamond' ? palette.decision : undefined) ?? palette[SHAPE_SLOT[node.shape]]
   const paint = `fill="${color}" fill-opacity=".12" stroke="${color}" stroke-opacity=".6"`
   const shape =
     node.shape === 'diamond'

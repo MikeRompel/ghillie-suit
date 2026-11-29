@@ -178,6 +178,55 @@ export function label(kind: string): string {
   return kind
 }
 
+/** A window's short name, as the bars' labels have it: `5h`, `7d`, `7d fable`. */
+export function shortLabel(kind: string): string {
+  return /^Usage \((.+)\)$/.exec(label(kind))?.[1] ?? kind
+}
+
+/** A plan window and its measured rate, percent of the window per dollar at list price; null until calibrated. */
+export type WindowRate = { kind: string; rate: number | null }
+
+/**
+ * A list-price dollar figure as its share of each measured plan window: "290 bp of 5h · 40 bp of 7d". With
+ * `first`, the first measured window alone (a button has room for one). Null while no window is measured.
+ */
+export function planShare(usd: number, rates: readonly WindowRate[], first = false): string | null {
+  const parts: string[] = []
+  for (const r of rates) if (r.rate != null) parts.push(`${formatBp(usd * r.rate)} of ${shortLabel(r.kind)}`)
+  if (parts.length === 0) return null
+  return first ? (parts[0] ?? null) : parts.join(' · ')
+}
+
+// A dollar figure that is a cost: not a price per million tokens, not the floor the person set in dollars.
+const COST = /\$(\d+(?:\.\d+)?)(?!\d|\.\d|\/MTok| floor)/g
+// Cache Tax's "at $20/MTok = $3.60": the rate is how the dollars were reached, and says nothing once they are gone.
+const AT_RATE = / at \$\d+(?:\.\d+)?\/MTok = (?=\$\d)/g
+
+/**
+ * A text of Cache Tax's with every dollar cost replaced by its share of the plan windows. The first figure names
+ * every measured window and the ones after it the first alone, so a sentence with five figures stays readable;
+ * with `first`, all of them name one. Unchanged while no window is measured.
+ */
+export function inPlanUnits(text: string, rates: readonly WindowRate[], first = false): string {
+  if (!rates.some(r => r.rate != null)) return text
+  let seen = 0
+  return text.replace(AT_RATE, ', about ').replace(COST, (whole, figure: string) => planShare(Number(figure), rates, first || seen++ > 0) ?? whole)
+}
+
+// How Cache Tax's own lines open (2.4.2). The plugin that raised a line is the surer sign; this covers a host that does not say.
+const CACHE_TAX_LINE = /prompt cache went cold|^cold write of|^resuming cold|the cache may be cold|^cache-tax/
+
+/** Whether a transcript line reads as one of Cache Tax's. */
+export function isCacheTaxLine(text: string): boolean {
+  return CACHE_TAX_LINE.test(text)
+}
+
+/** Whether a text carries a dollar cost that inPlanUnits would replace. */
+export function hasCost(text: string): boolean {
+  COST.lastIndex = 0
+  return COST.test(text)
+}
+
 function fmtTokens(n: number): string {
   return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
 }

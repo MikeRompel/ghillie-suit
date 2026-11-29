@@ -81,7 +81,7 @@ export function codeSvg(code: string, lang: string, palette: Palette, width: num
     plain: palette.fg,
     comment: palette.muted,
     string: palette.read,
-    number: palette.warn,
+    number: palette.number ?? palette.warn,
     keyword: palette.user,
   }
 

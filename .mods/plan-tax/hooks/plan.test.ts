@@ -13,9 +13,12 @@ import {
   formatBp,
   fullNote,
   hitRate,
+  inPlanUnits,
+  isCacheTaxLine,
   label,
   median,
   nextPreset,
+  planShare,
   rateOf,
   rowText,
   sparkSlots,
@@ -217,4 +220,62 @@ test('fullNote: says nothing in a window\'s first twentieth, where one turn woul
   expect(fullNote('five_hour', 1, now + 5 * HOUR - MIN, now)).toBe('')
   // Fifteen minutes in (a twentieth of the window) it speaks: 10 % in 15 minutes fills in 2h15m, before the reset.
   expect(fullNote('five_hour', 10, now + 5 * HOUR - 15 * MIN, now)).toBe('full in 2h15m')
+})
+
+// 8 % of the 5-hour window per dollar, 1 % of the week.
+const RATES = [
+  { kind: 'five_hour', rate: 8 },
+  { kind: 'seven_day', rate: 1 },
+]
+
+test('planShare: a list-price figure as its share of each measured window', async () => {
+  expect(planShare(3.6, RATES)).toBe('2880 bp of 5h · 360 bp of 7d')
+  // A button has room for one window: the first measured one.
+  expect(planShare(3.6, RATES, true)).toBe('2880 bp of 5h')
+  expect(planShare(0.005, RATES)).toBe('< 10 bp of 5h · < 10 bp of 7d')
+  // A window still calibrating is left out; with none measured there is nothing to say.
+  expect(planShare(3.6, [{ kind: 'five_hour', rate: null }, { kind: 'seven_day', rate: 1 }])).toBe('360 bp of 7d')
+  expect(planShare(3.6, [{ kind: 'five_hour', rate: null }])).toBeNull()
+})
+
+test("inPlanUnits: Cache Tax's sentences with every dollar figure as a plan share", async () => {
+  const question =
+    'cache-tax: the prompt cache went cold 12m ago. Sending this re-writes up to 180,000 tokens at $20/MTok = $3.60 ' +
+    '(a warm turn would have cost $0.36). Keep the cache cold saves $3.60; after Send anyway, keepwarm holds the cache for 3h00m ' +
+    'at about $0.36 a ping, so the next break does not cost $3.60 again. Send it anyway?'
+  // The first figure names every window; the ones after it only the first, so the sentence stays readable.
+  expect(inPlanUnits(question, RATES)).toBe(
+    'cache-tax: the prompt cache went cold 12m ago. Sending this re-writes up to 180,000 tokens, about 2880 bp of 5h · 360 bp of 7d ' +
+      '(a warm turn would have cost 290 bp of 5h). Keep the cache cold saves 2880 bp of 5h; after Send anyway, keepwarm holds the cache for 3h00m ' +
+      'at about 290 bp of 5h a ping, so the next break does not cost 2880 bp of 5h again. Send it anyway?',
+  )
+  expect(inPlanUnits('Send anyway ($3.60)', RATES, true)).toBe('Send anyway (2880 bp of 5h)')
+  expect(inPlanUnits('cold write of 180k tokens paid ($120).', RATES)).toBe('cold write of 180k tokens paid (96000 bp of 5h · 12000 bp of 7d).')
+})
+
+test('inPlanUnits: what is not a cost stays as written', async () => {
+  // The floor is a setting the person typed in dollars; a price per million tokens is a price.
+  expect(inPlanUnits('Sending anyway, since it is under your $5.00 floor.', RATES)).toBe('Sending anyway, since it is under your $5.00 floor.')
+  expect(inPlanUnits('1h write $20/MTok', RATES)).toBe('1h write $20/MTok')
+  expect(inPlanUnits('no figures here', RATES)).toBe('no figures here')
+  // With no measured window the text is left alone: the caller says the share is not measured yet.
+  expect(inPlanUnits('paid ($3.60)', [{ kind: 'five_hour', rate: null }])).toBe('paid ($3.60)')
+})
+
+test("isCacheTaxLine: Cache Tax's own lines, by how they open", async () => {
+  // Each as Cache Tax 2.4.2 writes it.
+  expect(isCacheTaxLine('the prompt cache went cold 12m ago. Sending this re-writes up to 180,000 tokens at $20/MTok = $3.60.')).toBe(true)
+  expect(isCacheTaxLine('cold write of 180k tokens paid ($3.60).')).toBe(true)
+  expect(isCacheTaxLine('resuming cold. The first message re-writes 180,000 tokens, about $3.60.')).toBe(true)
+  expect(isCacheTaxLine('resumed with up to 180,000 tokens of context and no time of its last response, so the cache may be cold. If it is, this message re-writes them at $20/MTok = $3.60.')).toBe(true)
+  expect(isCacheTaxLine('cache-tax: not sent, nothing paid ($3.60 saved).')).toBe(true)
+  // Another mod's dollars are its own business.
+  expect(isCacheTaxLine('budget: $3.60 left today')).toBe(false)
+})
+
+test("inPlanUnits: Cache Tax's other lines", async () => {
+  expect(inPlanUnits('resuming cold. The first message re-writes 180,000 tokens, about $3.60. /clear and paste a summary if you only need the conclusions.', RATES)).toBe(
+    'resuming cold. The first message re-writes 180,000 tokens, about 2880 bp of 5h · 360 bp of 7d. /clear and paste a summary if you only need the conclusions.',
+  )
+  expect(inPlanUnits('If it is, this message re-writes them at $20/MTok = $3.60.', RATES)).toBe('If it is, this message re-writes them, about 2880 bp of 5h · 360 bp of 7d.')
 })
