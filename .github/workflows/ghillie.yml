@@ -42,6 +42,9 @@ jobs:
           git fetch --quiet upstream main
           node scripts/ghillie/verify.mjs
 
+      - name: The installed copy of Ghillie Suit is a valid plugin
+        run: claude plugin validate .mods/ghillie-suit
+
       - name: plan-tax manifest and tests
         run: |
           claude plugin validate .mods/plan-tax

@@ -81,6 +81,7 @@ try {
     Invoke-Check "plan-tax tests" { & claude plugin test .mods/plan-tax | Out-Null }
     Invoke-Check "Ghillie Suit manifest" { & claude plugin validate . | Out-Null }
     Invoke-Check "plan-tax manifest" { & claude plugin validate .mods/plan-tax | Out-Null }
+    Invoke-Check "the installed copy of Ghillie Suit" { & claude plugin validate .mods/ghillie-suit | Out-Null }
 }
 catch {
     Add-LogLine "| $date | $upstream | $behind | needs a person | merged and renamed, but: $($_.Exception.Message) |"
