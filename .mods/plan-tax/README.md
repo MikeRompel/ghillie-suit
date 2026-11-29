@@ -20,6 +20,18 @@ Last 5h ▁▂▂▃▅▇█▆▃▂▁▁▂▄▆▅▃▂▁▁
   runs. `Colour` cycles the bar colour: orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the
   band for the session and says so in a toast; `/plan-tax show` brings it back, and a new session starts with it
   shown.
+  - **With Replay Theater.** Where the Replay Theater mod is installed and loads beneath plan-tax, the buttons leave
+    their own row and sit at the far end of Replay Theater's row, beside its hint, so the band is one line shorter;
+    that row is placed directly above the bars. While there is nothing to replay the buttons hold that row alone,
+    centred. In a window too narrow for both, the buttons wrap beneath the hint. A mod draws beside another mod's
+    row only from above it in the load order, and plan-tax must stay beneath Cache Tax to re-word its warnings, so
+    list Replay Theater in user settings (`~/.claude/settings.json`) to pin it beneath every installed mod:
+
+    ```json
+    { "appendPlugins": ["replay-theater@claude-code-playground-mods"] }
+    ```
+
+    Without that line nothing changes: the buttons keep their own row.
 - **The bars.** `Context`, then one bar per plan window the engine reports: `Usage (5h)` and `Usage (7d)`. On the
   desktop each is a rounded, outlined bar with a band of light moving across the filled part. In a narrow window
   the bars wrap onto a second line.

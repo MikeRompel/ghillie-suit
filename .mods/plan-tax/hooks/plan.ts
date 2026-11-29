@@ -395,3 +395,30 @@ export function sparkSvg(values: readonly number[], color: string): string {
     .join("")
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${values.length * step}" height="${height}" viewBox="0 0 ${values.length * step} ${height}">${bars}</svg>`
 }
+
+/**
+ * The rows of the band with `theirs`' row moved to sit directly above `mine`'s. Where either is missing, or it
+ * sits there already, the same list comes back, so a caller can tell that nothing is to be rearranged.
+ */
+export function rowAbove<R extends { plugin: string }>(rows: readonly R[], theirs: string, mine: string): readonly R[] {
+  const their = rows.find(r => r.plugin === theirs)
+  const at = rows.findIndex(r => r.plugin === mine)
+  if (their === undefined || at < 0 || rows[at - 1] === their) return rows
+  const rest = rows.filter(r => r !== their)
+  const to = rest.findIndex(r => r.plugin === mine)
+  return [...rest.slice(0, to), their, ...rest.slice(to)]
+}
+
+/**
+ * What another mod's hook did with its own row of the band, read from the links that ran beneath the caller
+ * (`next.trace`: nearest first, the engine's last, and ending early at a link that answered by itself).
+ *
+ * - `absent`: no hook of that mod ran beneath. It is not installed, or it loads above the caller, where only the
+ *   draws it passes on come this far; nothing may be concluded from those.
+ * - `drawn`: it ran and the chain ended at a mod's own answer, so there is a row to draw beside.
+ * - `empty`: it ran and passed to the engine, which draws nothing of its own there.
+ */
+export function rowBeneath(trace: readonly { plugin: string }[], plugin: string): 'absent' | 'drawn' | 'empty' {
+  if (!trace.some(link => link.plugin === plugin)) return 'absent'
+  return trace[trace.length - 1]?.plugin === 'engine' ? 'empty' : 'drawn'
+}

@@ -568,3 +568,35 @@ test('/plan-tax gap and /plan-tax text tune the spacing and the size live, and a
   expect(((await again.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('md')
   await again.unmount()
 })
+
+// The kit asks a mod for its own row only, so the hook that draws beside Replay Theater's hint is not run here.
+// What it decides from is tested in plan.test.ts (rowBeneath, rowAbove); what the band does once the row is shared
+// is tested below, with the engine's state answering that it is.
+function sharingReplayRow(on: On) {
+  on('state.get', (_, e, next) => (e.plugin === 'plan-tax' && e.key === 'sharesReplayRow' ? { value: { value: true, version: 1 } } : next(e)))
+}
+
+test("once the buttons share Replay Theater's row the band draws none of its own: the bars and the lines only", async ($, on) => {
+  world(on)
+  sharingReplayRow(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const band = await $.ui.mount(bandAt(240, surface))
+    expect((await band.findAll({ type: 'Button' })).length).toBe(0)
+    expect(await band.find({ key: 'controls-row' })).toBeUndefined()
+    expect((await band.find({ type: 'Text', text: /re-writes/ }))?.text).toContain('re-writes')
+    await band.unmount()
+  }
+})
+
+test('a session starts with the buttons on the band, until Replay Theater is found beneath again', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount(bandAt(240))
+  expect((await band.findAll({ type: 'Button' })).length).toBe(4)
+  expect(((await band.find({ key: 'controls-row' })) as Drawn)?.props.justifyContent).toBe('center')
+  await band.unmount()
+})

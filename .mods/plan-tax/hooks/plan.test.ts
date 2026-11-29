@@ -28,6 +28,8 @@ import {
   tint,
   writePerMTok,
   type Calibration,
+  rowAbove,
+  rowBeneath,
 } from './plan'
 
 const fresh = (): Calibration => ({ dp: 0, dusd: 0, turns: 0 })
@@ -291,4 +293,29 @@ test('figureOf: what follows a bar', async () => {
   expect(figureOf(THREE[0]!)).toBe(' 42%')
   expect(figureOf(THREE[1]!)).toBe(' 60% +400 bp · full in 1h20m')
   expect(figureOf(THREE[2]!)).toBe(' 31% +50 bp')
+})
+
+test('rowAbove: one mod\'s row moves to sit directly above another\'s, and nothing else moves', async () => {
+  const rows = [{ plugin: 'a' }, { plugin: 'plan-tax' }, { plugin: 'b' }, { plugin: 'replay-theater' }]
+  expect(rowAbove(rows, 'replay-theater', 'plan-tax').map(r => r.plugin)).toEqual(['a', 'replay-theater', 'plan-tax', 'b'])
+  const below = [{ plugin: 'replay-theater' }, { plugin: 'a' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(below, 'replay-theater', 'plan-tax').map(r => r.plugin)).toEqual(['a', 'replay-theater', 'plan-tax'])
+  // Already there, or one of the two missing: the same list comes back, untouched.
+  const there = [{ plugin: 'replay-theater' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(there, 'replay-theater', 'plan-tax')).toBe(there)
+  const alone = [{ plugin: 'a' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(alone, 'replay-theater', 'plan-tax')).toBe(alone)
+})
+
+test('rowBeneath: what another mod\'s hook did with its own row, read from the links that ran beneath', async () => {
+  const link = (plugin: string) => ({ plugin })
+  // It answered itself, so the chain stopped at it: there is a hint to draw beside.
+  expect(rowBeneath([link('replay-theater')], 'replay-theater')).toBe('drawn')
+  // It passed, and the engine beneath drew nothing of its own.
+  expect(rowBeneath([link('replay-theater'), link('engine')], 'replay-theater')).toBe('empty')
+  // It is not beneath at all: not installed, or loaded above, where only the turns it passes come this far.
+  expect(rowBeneath([link('engine')], 'replay-theater')).toBe('absent')
+  expect(rowBeneath([], 'replay-theater')).toBe('absent')
+  // A mod between the two that answers the row itself: there is still something drawn to sit beside.
+  expect(rowBeneath([link('replay-theater'), link('other')], 'replay-theater')).toBe('drawn')
 })
