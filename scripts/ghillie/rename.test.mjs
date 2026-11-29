@@ -1,7 +1,7 @@
 // Tests for the rename script: node --test scripts/ghillie/
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -79,9 +79,10 @@ test('every rule lands, and only where it should', async () => {
 })
 
 test('a second run changes nothing, and --check agrees', async () => {
-  const { rename } = await import('./rename.mjs')
+  const { rename, ship } = await import('./rename.mjs')
   const root = fixture()
   rename(root, { patches: [] })
+  ship(root)
   const before = read(root, 'hooks/register.tsx') + read(root, '.claude-plugin/plugin.json') + read(root, 'types/index.d.ts')
   assert.deepEqual(rename(root, { patches: [] }).changed, [])
   assert.equal(read(root, 'hooks/register.tsx') + read(root, '.claude-plugin/plugin.json') + read(root, 'types/index.d.ts'), before)
@@ -192,4 +193,53 @@ test('verify: a renamed tree is exactly upstream plus the script; a hand edit to
   // Someone edits an upstream file directly instead of adding a patch.
   writeFileSync(join(root, 'hooks/register.tsx'), read(root, 'hooks/register.tsx') + '// a quick tweak\n')
   assert.deepEqual(verify(root, { ref: 'pretend-upstream', patches: [] }).differing, ['hooks/register.tsx'])
+})
+
+test('ship: the plugin is installed from a copy of its own files under .mods/ghillie-suit, kept exact', async () => {
+  const { rename, ship } = await import('./rename.mjs')
+  const root = fixture({
+    LICENSE: 'MIT\n',
+    'docs/demo.gif': 'five megabytes of picture',
+    'hooks/vendor/lib.js': 'export {}\n',
+    // Left over from an earlier run: a file the plugin no longer has, and types the engine laid in.
+    '.mods/ghillie-suit/hooks/gone.ts': 'stale\n',
+    '.mods/ghillie-suit/.claude-plugin/types/claude-code/index.d.ts': 'laid by the engine\n',
+    '.mods/plan-tax/README.md': 'another plugin\n',
+  })
+  rename(root, { patches: [] })
+  const { changed } = ship(root)
+
+  // What a session loads is there, byte for byte, renamed like the root.
+  for (const rel of ['.claude-plugin/plugin.json', 'hooks/register.tsx', 'hooks/vendor/lib.js', 'hooks/themes/noir.ts', 'skills/skin-designer/SKILL.md', 'types/index.d.ts', 'LICENSE']) {
+    assert.equal(read(root, `.mods/ghillie-suit/${rel}`), read(root, rel), rel)
+  }
+  assert.equal(JSON.parse(read(root, '.mods/ghillie-suit/.claude-plugin/plugin.json')).name, 'ghillie-suit')
+  assert.match(read(root, '.mods/ghillie-suit/README.md'), /generated/i)
+  assert.ok(changed.includes('.mods/ghillie-suit/hooks/register.tsx'))
+
+  // What a session does not load is not: tests, the bench, the demo picture, the marketplace file, the scripts.
+  for (const rel of ['tests', 'bench', 'docs', 'scripts', '.claude-plugin/marketplace.json', 'hooks/gone.ts']) {
+    assert.equal(existsSync(join(root, '.mods/ghillie-suit', rel)), false, rel)
+  }
+  // The engine's own type files in the copy, and the plugin beside it, are not ours to touch.
+  assert.equal(read(root, '.mods/ghillie-suit/.claude-plugin/types/claude-code/index.d.ts'), 'laid by the engine\n')
+  assert.equal(read(root, '.mods/plan-tax/README.md'), 'another plugin\n')
+
+  // A second run changes nothing; a change at the root, or a hand edit of the copy, is named by --check and not written.
+  assert.deepEqual(ship(root).changed, [])
+  writeFileSync(join(root, 'hooks/register.tsx'), read(root, 'hooks/register.tsx') + '// more\n')
+  writeFileSync(join(root, '.mods/ghillie-suit/LICENSE'), 'edited by hand\n')
+  assert.deepEqual(ship(root, { check: true }).changed.sort(), ['.mods/ghillie-suit/LICENSE', '.mods/ghillie-suit/hooks/register.tsx'])
+  assert.equal(read(root, '.mods/ghillie-suit/LICENSE'), 'edited by hand\n')
+})
+
+test('the command line ships the copy too, and --check fails while it is stale', () => {
+  const root = fixture({ LICENSE: 'MIT\n' })
+  execFileSync(process.execPath, [SCRIPT, '--root', root, '--no-patches'])
+  assert.equal(read(root, '.mods/ghillie-suit/LICENSE'), 'MIT\n')
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--root', root, '--no-patches', '--check']).status, 0)
+  writeFileSync(join(root, 'LICENSE'), 'MIT, amended\n')
+  const stale = spawnSync(process.execPath, [SCRIPT, '--root', root, '--no-patches', '--check'])
+  assert.equal(stale.status, 1)
+  assert.match(stale.stdout.toString(), /\.mods\/ghillie-suit\/LICENSE/)
 })

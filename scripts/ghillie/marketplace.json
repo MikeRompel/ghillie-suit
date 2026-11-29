@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "ghillie-suit",
-      "source": "./",
+      "source": "./.mods/ghillie-suit",
       "description": "Skins for Claude Code, forked: filled cards, skin words on the desktop, the ii-board and night-owl-plum skins and a long word list. /skin swaps skins live."
     },
     {
