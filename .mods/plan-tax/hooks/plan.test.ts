@@ -10,6 +10,7 @@ import {
   coldUsd,
   contextTone,
   fmtDuration,
+  figureOf,
   formatBp,
   fullNote,
   hitRate,
@@ -17,6 +18,7 @@ import {
   isCacheTaxLine,
   label,
   median,
+  needsStack,
   nextPreset,
   planShare,
   rateOf,
@@ -78,10 +80,10 @@ test('barCells: used, the cold write on top, the rest free; never past the width
 
 test('barSvg: rounded outline, solid fill, cold segment on top, shimmer, no texture', async () => {
   const svg = barSvg(25, 10)
-  expect(svg).toContain('width="140" height="12"')
+  expect(svg).toContain('width="120" height="14"')
   expect(svg).toContain('rx="5.5" fill="none" stroke=')
-  expect(svg).toContain('class="used" x="0" y="0" width="35"')
-  expect(svg).toContain('class="cold" x="35" y="0" width="14"')
+  expect(svg).toContain('class="used" x="0" y="0" width="30"')
+  expect(svg).toContain('class="cold" x="30" y="0" width="12"')
   expect(svg).toContain('@keyframes shimmer')
   expect(svg).toContain('prefers-reduced-motion')
   expect(svg).not.toContain('pattern')
@@ -91,7 +93,7 @@ test('barSvg: nothing used has no shimmer; a cold write past the end is clipped'
   const empty = barSvg(0, null)
   expect(empty).toContain('class="used" x="0" y="0" width="0"')
   expect(empty).not.toContain('class="shine"')
-  expect(barSvg(95, 30)).toContain('class="cold" x="133" y="0" width="7"')
+  expect(barSvg(95, 30)).toContain('class="cold" x="114" y="0" width="6"')
 })
 
 test('bar colours: orchid by default, presets cycle and wrap', async () => {
@@ -278,4 +280,29 @@ test("inPlanUnits: Cache Tax's other lines", async () => {
     'resuming cold. The first message re-writes 180,000 tokens, about 2880 bp of 5h · 360 bp of 7d. /clear and paste a summary if you only need the conclusions.',
   )
   expect(inPlanUnits('If it is, this message re-writes them at $20/MTok = $3.60.', RATES)).toBe('If it is, this message re-writes them, about 2880 bp of 5h · 360 bp of 7d.')
+})
+
+const THREE = [
+  { label: 'Context', percentUsed: 42, coldPercent: null, note: '' },
+  { label: 'Usage (5h)', percentUsed: 60, coldPercent: 4, note: 'full in 1h20m' },
+  { label: 'Usage (7d)', percentUsed: 31, coldPercent: 0.5, note: '' },
+]
+
+test('figureOf: what follows a bar', async () => {
+  expect(figureOf(THREE[0]!)).toBe(' 42%')
+  expect(figureOf(THREE[1]!)).toBe(' 60% +400 bp · full in 1h20m')
+  expect(figureOf(THREE[2]!)).toBe(' 31% +50 bp')
+})
+
+test('needsStack: the buttons get a row of their own when the bars and the buttons do not fit in one', async () => {
+  // These three bars, their gaps and the three buttons take about 160 cells at body size.
+  expect(needsStack(THREE, 220, 'body')).toBe(false)
+  expect(needsStack(THREE, 160, 'body')).toBe(false)
+  expect(needsStack(THREE, 159, 'body')).toBe(true)
+  expect(needsStack(THREE, 100, 'body')).toBe(true)
+  // Larger text takes more room for the same letters, so it stacks sooner.
+  expect(needsStack(THREE, 170, 'heading')).toBe(true)
+  expect(needsStack(THREE, 190, 'heading')).toBe(false)
+  // A size the mod does not know is measured as body.
+  expect(needsStack(THREE, 160, 'enormous')).toBe(false)
 })

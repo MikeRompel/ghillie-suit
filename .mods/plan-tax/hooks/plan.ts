@@ -135,7 +135,7 @@ export function nextPreset(name: string): PresetName {
   return names[(names.indexOf(name as PresetName) + 1) % names.length] ?? "orchid"
 }
 /** The drawn bar's size in CSS pixels. */
-export const BAR_PX = { width: 140, height: 12 }
+export const BAR_PX = { width: 120, height: 14 }
 
 /**
  * One plan window as an SVG bar for the surfaces that draw vectors: a rounded outline, the used share filled solid,
@@ -167,6 +167,45 @@ export function median(values: number[]): number | null {
   const s = [...values].sort((a, b) => a - b)
   const mid = Math.floor(s.length / 2)
   return s.length % 2 ? (s[mid] ?? null) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2
+}
+
+/** What follows a bar: its percentage, what a cold send would add to it, and when it fills. */
+export function figureOf(w: { percentUsed: number; coldPercent: number | null; note: string }): string {
+  return ` ${w.percentUsed}%` + (w.coldPercent == null ? "" : ` +${formatBp(w.coldPercent)}`) + (w.note ? ` · ${w.note}` : "")
+}
+
+/** The space between the band's rows, as a step the surface maps to its own spacing. */
+export const GAPS = ["none", "xs", "sm", "md", "lg"] as const
+export type GapName = (typeof GAPS)[number]
+export const isGap = (name: unknown): name is GapName => typeof name === "string" && (GAPS as readonly string[]).includes(name)
+
+/** The band's text size, as a step the surface maps to its own type sizes. */
+export const TEXT_SIZES = ["caption", "footnote", "body", "heading"] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
+export const isTextSize = (name: unknown): name is TextSize => typeof name === "string" && (TEXT_SIZES as readonly string[]).includes(name)
+
+// How much room a size takes beside body, for the same letters. A measure for needsStack, not a promise.
+const TEXT_SCALE: Record<TextSize, number> = { caption: 0.85, footnote: 0.92, body: 1, heading: 1.15 }
+/** Cells a bar drawn as a picture is as wide as. */
+export const BAR_CELLS = 17
+// Recap, Colour and Hide, with their chrome and the gaps between them; the space between two bars; a margin.
+const CONTROLS_CELLS = 30
+const BAR_GAP = 2
+const MARGIN = 2
+
+/**
+ * Whether the bars and the three buttons are too wide to share one row of `columns` cells, so the buttons take a
+ * row of their own above the bars. An estimate in cells: the surface does the real layout.
+ */
+export function needsStack(
+  windows: ReadonlyArray<{ label: string; percentUsed: number; coldPercent: number | null; note: string }>,
+  columns: number,
+  size: string,
+  barCells: number = BAR_CELLS,
+): boolean {
+  let cells = BAR_GAP * Math.max(0, windows.length - 1) + CONTROLS_CELLS + MARGIN
+  for (const w of windows) cells += w.label.length + 1 + barCells + figureOf(w).length
+  return Math.ceil(cells * (isTextSize(size) ? TEXT_SCALE[size] : 1)) > columns
 }
 
 /** `five_hour` reads as `Usage (5h)`, `seven_day` as `Usage (7d)`, a model's window as `Usage (7d fable)`; any other kind as itself. */

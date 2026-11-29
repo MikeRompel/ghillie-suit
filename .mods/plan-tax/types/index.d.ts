@@ -20,6 +20,6 @@ export type PlanRow = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'plan-tax': { row: PlanRow | null; isHidden: boolean; color: string; isCompacting: boolean }
+    'plan-tax': { row: PlanRow | null; isHidden: boolean; color: string; isCompacting: boolean; gap: string; text: string }
   }
 }

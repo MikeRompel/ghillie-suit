@@ -27,6 +27,8 @@ Last 5h ▁▂▂▃▅▇█▆▃▂▁▁▂▄▆▅▃▂▁▁
   - `Recap` asks Claude for a short recap of the session (this starts a turn). `Colour` cycles the bar colour:
     orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the band for the session and says so in a toast; `/plan-tax show` brings it back, and a new
     session starts with it shown.
+  - In a narrow window (half a screen), where the bars and the three buttons do not fit one row, the buttons take
+    a row of their own above the bars, and the bars wrap among themselves if they still do not fit.
 - **Row two, the prompt cache.** Its hit rate this session, the time until it goes cold (an hour after the last
   turn, or `kept warm 2h10m` while Cache Tax's keepwarm runs), what a cold send would re-write in tokens and in this
   session's ordinary turns, and `Compact`, which runs `/compact`.
@@ -75,6 +77,10 @@ dollar figures as its share of them instead: `$3.60` reads `290 bp of 5h · 40 b
   cache-write price, the cache hit rate, the session's cost estimate.
 - `/plan-tax hide`, `/plan-tax show`.
 - `/plan-tax color orchid | purple | blue | blue-green | periwinkle | hot-pink`.
+- `/plan-tax gap none | xs | sm | md | lg` sets the space between the band's rows (`sm` to start with), and
+  `/plan-tax text caption | footnote | body | heading` its text size (`heading` to start with). Both change the
+  band at once and are remembered. They are steps the app maps to its own measures; the terminal has one text
+  size and whole lines, and ignores both.
 - `/plan-tax reset` clears the measured rates.
 - `/plan-tax seed` applies Ghillie Suit's look again (below).
 

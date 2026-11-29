@@ -9,6 +9,8 @@ import type { PlanRow, PlanWindow } from '../types'
 import {
   BAR_PRESETS,
   BAR_PX,
+  GAPS,
+  TEXT_SIZES,
   CALIBRATED_TURNS,
   SPARK_COLOR,
   TONE_COLORS,
@@ -20,15 +22,19 @@ import {
   cacheRow,
   coldUsd,
   contextTone,
+  figureOf,
   formatBp,
   fullNote,
   hasCost,
   hitRate,
+  isGap,
   inPlanUnits,
   isCacheTaxLine,
   isPreset,
+  isTextSize,
   label,
   median,
+  needsStack,
   nextPreset,
   rateOf,
   rowText,
@@ -37,7 +43,9 @@ import {
   sparkText,
   writePerMTok,
   type Calibration,
+  type GapName,
   type PresetName,
+  type TextSize,
   type WindowRate,
 } from './plan'
 
@@ -51,6 +59,9 @@ const rowAtom = atom({ plugin: 'plan-tax', key: 'row' } as const, null)
 const hiddenAtom = atom({ plugin: 'plan-tax', key: 'isHidden' } as const, false)
 const colorAtom = atom({ plugin: 'plan-tax', key: 'color' } as const, 'orchid')
 const compactingAtom = atom({ plugin: 'plan-tax', key: 'isCompacting' } as const, false)
+// The space between the band's rows and its text size: steps a surface maps to its own measures (/plan-tax gap, text).
+const gapAtom = atom({ plugin: 'plan-tax', key: 'gap' } as const, 'sm')
+const textAtom = atom({ plugin: 'plan-tax', key: 'text' } as const, 'heading')
 
 type Snapshot = { usd: number; percents: Record<string, number> }
 
@@ -267,6 +278,7 @@ async function report($: EngineInterface, mem: Mem): Promise<string> {
   lines.push(`prompt cache: ${hit == null ? 'no turn yet' : `${hit}% of ${mem.promptTokens} prompt tokens read from cache this session`}`)
   lines.push(`session cost estimate $${(u.cost?.usd ?? 0).toFixed(2)}; warm turns measured this session: ${mem.turnBp.length}`)
   lines.push(`bar colour: ${await read($, colorAtom)} (/plan-tax color ${Object.keys(BAR_PRESETS).join(' | ')})`)
+  lines.push(`rows spaced ${await read($, gapAtom)} (/plan-tax gap ${GAPS.join(' | ')}); text ${await read($, textAtom)} (/plan-tax text ${TEXT_SIZES.join(' | ')})`)
   const row = await read($, rowAtom)
   if (row) lines.push(row.text)
   return lines.join('\n')
@@ -313,10 +325,24 @@ function forgetSession(mem: Mem): void {
   mem.turnBp.length = 0
 }
 
-/** The bar colour the person chose, from the store: session state goes back to its defaults on /clear. */
-async function loadColor($: EngineInterface): Promise<void> {
+/** The look the person chose (bar colour, row spacing, text size), from the store: session state goes back to its defaults on /clear. */
+async function loadLook($: EngineInterface): Promise<void> {
   const saved = await $.store.get('color')
   if (isPreset(saved)) await update($, colorAtom, () => saved)
+  const gap = await $.store.get('gap')
+  if (isGap(gap)) await update($, gapAtom, () => gap)
+  const text = await $.store.get('text')
+  if (isTextSize(text)) await update($, textAtom, () => text)
+}
+
+async function setGap($: EngineInterface, name: GapName): Promise<void> {
+  await $.store.set('gap', name)
+  await update($, gapAtom, () => name)
+}
+
+async function setText($: EngineInterface, name: TextSize): Promise<void> {
+  await $.store.set('text', name)
+  await update($, textAtom, () => name)
 }
 
 async function setColor($: EngineInterface, name: PresetName): Promise<void> {
@@ -329,10 +355,10 @@ export const register: Register = on => {
   let ticker: { cancel: () => void } | null = null
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | seed' })
+    await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | gap <step> | text <size> | seed' })
     // A failure here must not cost the session its timer or its seed.
     try {
-      await loadColor($)
+      await loadLook($)
       await refresh($, mem, false)
     } catch (error) {
       $.ui.log(`plan-tax: first draw failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
@@ -351,7 +377,7 @@ export const register: Register = on => {
   // /clear, /resume and /branch reset session state to its defaults and skip session.start.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     forgetSession(mem)
-    await loadColor($)
+    await loadLook($)
     await refresh($, mem, false)
     return next(e)
   })
@@ -420,6 +446,18 @@ export const register: Register = on => {
       )
       return { text: 'plan-tax: applying the look: /skin ii-board, then /skin band off.' }
     }
+    if (arg.startsWith('gap')) {
+      const name = arg.slice(3).trim()
+      if (!isGap(name)) return { text: `plan-tax: the space between rows is one of ${GAPS.join(', ')}.` }
+      await setGap($, name)
+      return { text: `plan-tax: rows are spaced ${name} now.` }
+    }
+    if (arg.startsWith('text')) {
+      const name = arg.slice(4).trim()
+      if (!isTextSize(name)) return { text: `plan-tax: the text size is one of ${TEXT_SIZES.join(', ')}.` }
+      await setText($, name)
+      return { text: `plan-tax: text is ${name} size now.` }
+    }
     if (arg.startsWith('color')) {
       const name = arg.slice(5).trim()
       if (!isPreset(name)) return { text: `plan-tax: colours are ${Object.keys(BAR_PRESETS).join(', ')}.` }
@@ -439,22 +477,24 @@ export const register: Register = on => {
     const saved = await read($, colorAtom)
     const color: PresetName = isPreset(saved) ? saved : 'orchid'
     const preset = BAR_PRESETS[color]
+    // A graphical surface has text sizes and spaces rows by its own steps; the terminal has one size and whole lines.
+    const savedGap = await read($, gapAtom)
+    const savedText = await read($, textAtom)
+    const textSize: TextSize = isTextSize(savedText) ? savedText : 'heading'
+    const sized = e.surface === 'terminal' ? {} : { size: textSize }
+    const rowGap = e.surface === 'terminal' || !isGap(savedGap) || savedGap === 'none' ? 0 : savedGap
     // A row an older version of this mod stored has no windows; it draws without bars until the next turn.
     const bars = (row.windows ?? []).map(w => {
       // The context bar takes a status colour as it fills: yellow from 80 %, red from 90 %.
       const colors = w.tone ? { ...preset, used: TONE_COLORS[w.tone] } : preset
-      const figure =
-        ` ${w.percentUsed}%` +
-        (w.coldPercent == null ? '' : ` +${formatBp(w.coldPercent)}`) +
-        (w.note ? ` · ${w.note}` : '') +
-        '  '
+      const figure = figureOf(w)
       if (Svg) {
         const alt = `${w.label} ${w.percentUsed}% used${w.coldPercent == null ? '' : `, a cold send adds ${formatBp(w.coldPercent)}`}`
         return (
           <Box flexDirection="row" alignItems="center">
-            <Text dimColor>{w.label} </Text>
+            <Text dimColor {...sized}>{w.label} </Text>
             <Svg source={barSvg(w.percentUsed, w.coldPercent, colors)} alt={alt} width={BAR_PX.width} height={BAR_PX.height} />
-            <Text>{figure}</Text>
+            <Text {...sized}>{figure}</Text>
           </Box>
         )
       }
@@ -499,7 +539,7 @@ export const register: Register = on => {
       ) : Svg ? (
         [
           <Box flexDirection="row" alignItems="center">
-            <Text dimColor>Last 5h </Text>
+            <Text dimColor {...sized}>Last 5h </Text>
             <Svg source={sparkSvg(spark, SPARK_COLOR)} alt="This session's spend per 15 minutes over the last five hours" width={spark.length * 8} height={16} />
           </Box>,
         ]
@@ -512,19 +552,38 @@ export const register: Register = on => {
         ]
       )
 
-    // Row one: the bars, with Recap, Colour and Hide in the top right. Row two: the prompt cache, and Compact.
+    const controls = (
+      <Box flexDirection="row" columnGap={1}>
+        <Button key="recap" label="Recap" onPress={recap} />
+        <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
+        <Button key="hide" label="Hide" onPress={() => hide($)} />
+      </Box>
+    )
+    // Where the bars and the buttons do not fit one row (half a screen), the buttons take a row of their own on
+    // top, and the bars may wrap among themselves beneath it.
+    const isStacked = needsStack(row.windows ?? [], e.props.bodyColumns, Svg ? textSize : 'body', Svg ? undefined : BAR_WIDTH + 2)
+
+    // The bars, with Recap, Colour and Hide at their right or above them. Then the prompt cache, and Compact.
+    // Then the sparkline. The rows are spaced, so a button, taller than a line of text, clears the row above it.
     return (
-      <Box flexDirection="column">
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-          <Box flexDirection="row" alignItems="center">{bars}</Box>
-          <Box flexDirection="row" columnGap={1}>
-            <Button key="recap" label="Recap" onPress={recap} />
-            <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
-            <Button key="hide" label="Hide" onPress={() => hide($)} />
+      <Box key="band" flexDirection="column" rowGap={rowGap}>
+        {isStacked ? (
+          <Box key="controls-row" flexDirection="row" justifyContent="flex-end">
+            {controls}
           </Box>
+        ) : (
+          ''
+        )}
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2}>
+          <Box key="bars" flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={2}>
+            {bars}
+          </Box>
+          {isStacked ? '' : controls}
         </Box>
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-          <Text dimColor>{row.text}</Text>
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2}>
+          <Text dimColor {...sized}>
+            {row.text}
+          </Text>
           <Box flexDirection="row">{cacheControls}</Box>
         </Box>
         {sparkRow}
