@@ -184,30 +184,6 @@ export const TEXT_SIZES = ["caption", "footnote", "body", "heading"] as const
 export type TextSize = (typeof TEXT_SIZES)[number]
 export const isTextSize = (name: unknown): name is TextSize => typeof name === "string" && (TEXT_SIZES as readonly string[]).includes(name)
 
-// How much room a size takes beside body, for the same letters. A measure for needsStack, not a promise.
-const TEXT_SCALE: Record<TextSize, number> = { caption: 0.85, footnote: 0.92, body: 1, heading: 1.15 }
-/** Cells a bar drawn as a picture is as wide as. */
-export const BAR_CELLS = 17
-// Recap, Colour and Hide, with their chrome and the gaps between them; the space between two bars; a margin.
-const CONTROLS_CELLS = 30
-const BAR_GAP = 2
-const MARGIN = 2
-
-/**
- * Whether the bars and the three buttons are too wide to share one row of `columns` cells, so the buttons take a
- * row of their own above the bars. An estimate in cells: the surface does the real layout.
- */
-export function needsStack(
-  windows: ReadonlyArray<{ label: string; percentUsed: number; coldPercent: number | null; note: string }>,
-  columns: number,
-  size: string,
-  barCells: number = BAR_CELLS,
-): boolean {
-  let cells = BAR_GAP * Math.max(0, windows.length - 1) + CONTROLS_CELLS + MARGIN
-  for (const w of windows) cells += w.label.length + 1 + barCells + figureOf(w).length
-  return Math.ceil(cells * (isTextSize(size) ? TEXT_SCALE[size] : 1)) > columns
-}
-
 /** `five_hour` reads as `Usage (5h)`, `seven_day` as `Usage (7d)`, a model's window as `Usage (7d fable)`; any other kind as itself. */
 export function label(kind: string): string {
   for (const [prefix, short] of [["five_hour", "5h"], ["seven_day", "7d"]] as const) {

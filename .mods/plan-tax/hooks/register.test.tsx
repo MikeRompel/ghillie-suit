@@ -498,31 +498,41 @@ test('where there are no plan windows the dollars are the bill, and stay', async
 type Drawn = { props: Record<string, unknown> } | undefined
 const bandAt = (bodyColumns: number, surface: 'desktop' | 'terminal' = 'desktop') => ({ ...BAND, surface, props: { ...BAND.props, bodyColumns } }) as const
 
-test('in a narrow window the buttons move to a row of their own above the bars; in a wide one they share the bars\' row', async ($, on) => {
+test('every button sits on one centred row above the bars, at any width, Compact with them', async ($, on) => {
   world(on)
   on('session.usage', () => usageAt(10, 1))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const wide = await $.ui.mount(bandAt(240))
-  expect(await wide.find({ key: 'controls-row' })).toBeUndefined()
-  expect(await wide.find({ type: 'Button', key: 'hide' })).toBeDefined()
-  await wide.unmount()
-
-  const narrow = await $.ui.mount(bandAt(70))
-  expect(await narrow.find({ key: 'controls-row' })).toBeDefined()
-  for (const key of ['recap', 'color', 'hide']) expect(await narrow.find({ type: 'Button', key })).toBeDefined()
-  // The bars may wrap among themselves when even they do not fit.
-  expect(((await narrow.find({ key: 'bars' })) as Drawn)?.props.flexWrap).toBe('wrap')
-  await narrow.unmount()
+  for (const columns of [70, 240]) {
+    const ui = await $.ui.mount(bandAt(columns))
+    const controls = (await ui.find({ key: 'controls-row' })) as (Drawn & { children?: readonly unknown[] }) | undefined
+    expect(controls?.props.justifyContent).toBe('center')
+    // All four are inside that row, in this order, and nowhere else.
+    expect(JSON.stringify(controls).match(/"key":"(recap|compact|color|hide)"/g)).toEqual(['"key":"recap"', '"key":"compact"', '"key":"color"', '"key":"hide"'])
+    expect((await ui.findAll({ type: 'Button' })).length).toBe(4)
+    // The bars may wrap among themselves when they do not fit the width.
+    expect(((await ui.find({ key: 'bars' })) as Drawn)?.props.flexWrap).toBe('wrap')
+    await ui.unmount()
+  }
 })
 
-test('rows are spaced so a button does not sit on the row above, and the text is a step larger where a surface has sizes', async ($, on) => {
+test('while a turn runs there is nothing to compact, and the other three buttons stay', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isWorking: true } })
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Button' })).length).toBe(3)
+  await ui.unmount()
+})
+
+test('the lines sit close under the row of buttons, and the text is a step larger where a surface has sizes', async ($, on) => {
   world(on)
   on('session.usage', () => usageAt(10, 1))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(bandAt(240))
-  expect(((await ui.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('sm')
+  expect(((await ui.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('xs')
   expect(((await ui.find({ type: 'Text', text: /re-writes/ })) as Drawn)?.props.size).toBe('heading')
   await ui.unmount()
 

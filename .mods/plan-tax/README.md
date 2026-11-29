@@ -6,33 +6,35 @@ It reads figures the engine already has and spends no tokens by itself.
 
 ## What it draws
 
-Three rows above the prompt:
+A row of buttons above the prompt, and three lines beneath it:
 
 ```
-Context ▕████████            ▏ 42%   Usage (5h) ▕████████████▓▓      ▏ 60% +400 bp · full in 1h20m   Usage (7d) ▕██████ ▏ 31%   [Recap] [Colour] [Hide]
-cache hit 97% · cold in 42m · a send re-writes ≈ 180k tok (≈ 9 warm turns)                                                              [Compact]
+                                  [Recap] [Compact] [Colour] [Hide]
+Context ▕████████            ▏ 42%   Usage (5h) ▕████████████▓▓      ▏ 60% +400 bp · full in 1h20m   Usage (7d) ▕██████ ▏ 31%
+cache hit 97% · cold in 42m · a send re-writes ≈ 180k tok (≈ 9 warm turns)
 Last 5h ▁▂▂▃▅▇█▆▃▂▁▁▂▄▆▅▃▂▁▁
 ```
 
-- **Row one, the bars.** `Context`, then one bar per plan window the engine reports: `Usage (5h)` and `Usage (7d)`.
-  On the desktop each is a rounded, outlined bar with a band of light moving across the filled part.
+- **The buttons,** centred on a row of their own at any width, so they never squeeze the bars. `Recap` asks Claude
+  for a short recap of the session (this starts a turn). `Compact` runs `/compact`; it is not shown while a turn
+  runs. `Colour` cycles the bar colour: orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the
+  band for the session and says so in a toast; `/plan-tax show` brings it back, and a new session starts with it
+  shown.
+- **The bars.** `Context`, then one bar per plan window the engine reports: `Usage (5h)` and `Usage (7d)`. On the
+  desktop each is a rounded, outlined bar with a band of light moving across the filled part. In a narrow window
+  the bars wrap onto a second line.
   - The lighter segment on a usage bar (`▓▓` above; a tint of the bar's colour) is what a send into a cold prompt
-    cache would add, with its share in basis
-    points (`+400 bp` is 4 % of that window). The rate behind it is measured on your account: after each turn the
-    mod compares how far the window moved with what the turn cost at list price. Until eight turns have
-    contributed it shows no share and row two says `calibrating n/8`.
+    cache would add, with its share in basis points (`+400 bp` is 4 % of that window). The rate behind it is
+    measured on your account: after each turn the mod compares how far the window moved with what the turn cost
+    at list price. Until eight turns have contributed it shows no share and the prompt-cache line says
+    `calibrating n/8`.
   - `full in 1h20m` appears only when the window would fill before it resets, at the rate it has been used so far,
     and not in a window's first twentieth, where one turn would extrapolate to an alarm.
   - The context bar turns yellow at 80 % and red at 90 %.
-  - `Recap` asks Claude for a short recap of the session (this starts a turn). `Colour` cycles the bar colour:
-    orchid, purple, blue, blue-green, periwinkle, hot pink. `Hide` hides the band for the session and says so in a toast; `/plan-tax show` brings it back, and a new
-    session starts with it shown.
-  - In a narrow window (half a screen), where the bars and the three buttons do not fit one row, the buttons take
-    a row of their own above the bars, and the bars wrap among themselves if they still do not fit.
-- **Row two, the prompt cache.** Its hit rate this session, the time until it goes cold (an hour after the last
-  turn, or `kept warm 2h10m` while Cache Tax's keepwarm runs), what a cold send would re-write in tokens and in this
-  session's ordinary turns, and `Compact`, which runs `/compact`.
-- **Row three, the sparkline.** Spend in twenty 15-minute slots across the last five hours, from the turns of the
+- **The prompt cache.** Its hit rate this session, the time until it goes cold (an hour after the last turn, or
+  `kept warm 2h10m` while Cache Tax's keepwarm runs), and what a cold send would re-write in tokens and in this
+  session's ordinary turns.
+- **The sparkline.** Spend in twenty 15-minute slots across the last five hours, from the turns of the
   sessions on this computer (they share one store). Sessions elsewhere, cloud sessions included, are not in it.
 
 The band is hidden where the engine reports no plan windows (not a subscription, or before the first reading).
@@ -77,7 +79,7 @@ dollar figures as its share of them instead: `$3.60` reads `290 bp of 5h · 40 b
   cache-write price, the cache hit rate, the session's cost estimate.
 - `/plan-tax hide`, `/plan-tax show`.
 - `/plan-tax color orchid | purple | blue | blue-green | periwinkle | hot-pink`.
-- `/plan-tax gap none | xs | sm | md | lg` sets the space between the band's rows (`sm` to start with), and
+- `/plan-tax gap none | xs | sm | md | lg` sets the space between the band's rows (`xs` to start with), and
   `/plan-tax text caption | footnote | body | heading` its text size (`heading` to start with). Both change the
   band at once and are remembered. They are steps the app maps to its own measures; the terminal has one text
   size and whole lines, and ignores both.

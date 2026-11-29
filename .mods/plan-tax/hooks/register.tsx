@@ -34,7 +34,6 @@ import {
   isTextSize,
   label,
   median,
-  needsStack,
   nextPreset,
   rateOf,
   rowText,
@@ -60,7 +59,7 @@ const hiddenAtom = atom({ plugin: 'plan-tax', key: 'isHidden' } as const, false)
 const colorAtom = atom({ plugin: 'plan-tax', key: 'color' } as const, 'orchid')
 const compactingAtom = atom({ plugin: 'plan-tax', key: 'isCompacting' } as const, false)
 // The space between the band's rows and its text size: steps a surface maps to its own measures (/plan-tax gap, text).
-const gapAtom = atom({ plugin: 'plan-tax', key: 'gap' } as const, 'sm')
+const gapAtom = atom({ plugin: 'plan-tax', key: 'gap' } as const, 'xs')
 const textAtom = atom({ plugin: 'plan-tax', key: 'text' } as const, 'heading')
 
 type Snapshot = { usd: number; percents: Record<string, number> }
@@ -529,7 +528,7 @@ export const register: Register = on => {
           .finally(() => update($, compactingAtom, () => false)),
       )
     }
-    const cacheControls = e.props.isWorking || isCompacting ? [] : [<Button key="compact" label="Compact" onPress={compact} />]
+    const canCompact = !e.props.isWorking && !isCompacting
 
     // Row three: this session's spend over the last five hours, as a sparkline.
     const spark = row.spark ?? []
@@ -552,40 +551,22 @@ export const register: Register = on => {
         ]
       )
 
-    const controls = (
-      <Box flexDirection="row" columnGap={1}>
-        <Button key="recap" label="Recap" onPress={recap} />
-        <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
-        <Button key="hide" label="Hide" onPress={() => hide($)} />
-      </Box>
-    )
-    // Where the bars and the buttons do not fit one row (half a screen), the buttons take a row of their own on
-    // top, and the bars may wrap among themselves beneath it.
-    const isStacked = needsStack(row.windows ?? [], e.props.bodyColumns, Svg ? textSize : 'body', Svg ? undefined : BAR_WIDTH + 2)
-
-    // The bars, with Recap, Colour and Hide at their right or above them. Then the prompt cache, and Compact.
-    // Then the sparkline. The rows are spaced, so a button, taller than a line of text, clears the row above it.
+    // Every button on one centred row above the bars, at any width: beside the bars they squeezed them in a narrow
+    // window, and a button is taller than a line of text. The three lines beneath hold no button, so they sit close.
     return (
       <Box key="band" flexDirection="column" rowGap={rowGap}>
-        {isStacked ? (
-          <Box key="controls-row" flexDirection="row" justifyContent="flex-end">
-            {controls}
-          </Box>
-        ) : (
-          ''
-        )}
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2}>
-          <Box key="bars" flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={2}>
-            {bars}
-          </Box>
-          {isStacked ? '' : controls}
+        <Box key="controls-row" flexDirection="row" justifyContent="center" columnGap={1}>
+          <Button key="recap" label="Recap" onPress={recap} />
+          {canCompact ? <Button key="compact" label="Compact" onPress={compact} /> : ''}
+          <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
+          <Button key="hide" label="Hide" onPress={() => hide($)} />
         </Box>
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2}>
-          <Text dimColor {...sized}>
-            {row.text}
-          </Text>
-          <Box flexDirection="row">{cacheControls}</Box>
+        <Box key="bars" flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={2}>
+          {bars}
         </Box>
+        <Text dimColor {...sized}>
+          {row.text}
+        </Text>
         {sparkRow}
       </Box>
     )

@@ -18,7 +18,6 @@ import {
   isCacheTaxLine,
   label,
   median,
-  needsStack,
   nextPreset,
   planShare,
   rateOf,
@@ -292,17 +291,4 @@ test('figureOf: what follows a bar', async () => {
   expect(figureOf(THREE[0]!)).toBe(' 42%')
   expect(figureOf(THREE[1]!)).toBe(' 60% +400 bp · full in 1h20m')
   expect(figureOf(THREE[2]!)).toBe(' 31% +50 bp')
-})
-
-test('needsStack: the buttons get a row of their own when the bars and the buttons do not fit in one', async () => {
-  // These three bars, their gaps and the three buttons take about 160 cells at body size.
-  expect(needsStack(THREE, 220, 'body')).toBe(false)
-  expect(needsStack(THREE, 160, 'body')).toBe(false)
-  expect(needsStack(THREE, 159, 'body')).toBe(true)
-  expect(needsStack(THREE, 100, 'body')).toBe(true)
-  // Larger text takes more room for the same letters, so it stacks sooner.
-  expect(needsStack(THREE, 170, 'heading')).toBe(true)
-  expect(needsStack(THREE, 190, 'heading')).toBe(false)
-  // A size the mod does not know is measured as body.
-  expect(needsStack(THREE, 160, 'enormous')).toBe(false)
 })
