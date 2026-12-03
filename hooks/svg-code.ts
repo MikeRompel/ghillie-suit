@@ -82,7 +82,7 @@ export function codeSvg(code: string, lang: string, palette: Palette, width: num
     comment: palette.muted,
     string: palette.read,
     number: palette.number ?? palette.warn,
-    keyword: palette.user,
+    keyword: palette.keyword ?? palette.user,
   }
 
   const rows = lines.map((line, i) => {

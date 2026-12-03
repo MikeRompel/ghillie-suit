@@ -260,6 +260,9 @@ These bind every colour either mod draws, and every skin we ship.
   `number`, `created`, `edited` and `decision`; our two skins do, in cool hues, and a skin that names none is
   drawn exactly as upstream draws it. Six patches in `scripts/ghillie/patches.mjs`, and one to upstream's test
   that pins the palette's keys.
+- **Code cards (Mike, 2026-11-28).** Under our skins a number is hot pink (the violet first chosen blended into
+  plum), and a palette may name `keyword`, which ours do in a lighter, brighter blue than the accent. The Copy
+  control on a card is an icon (`⧉`), still named Copy; "Copy as text" and "copy reply" keep their words.
 
 Applied so far:
 

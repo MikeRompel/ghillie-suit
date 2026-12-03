@@ -3,12 +3,14 @@
 // this account's own usage. See DESIGN.md. It reads engine figures and spends no tokens by itself; the Recap and
 // Compact buttons start a turn or a compaction only when pressed.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { PlanRow, PlanWindow } from '../types'
 import {
   BAR_PRESETS,
   BAR_PX,
+  GAPS,
+  TEXT_SIZES,
   CALIBRATED_TURNS,
   SPARK_COLOR,
   TONE_COLORS,
@@ -20,16 +22,21 @@ import {
   cacheRow,
   coldUsd,
   contextTone,
+  figureOf,
   formatBp,
   fullNote,
   hasCost,
   hitRate,
+  isGap,
   inPlanUnits,
   isCacheTaxLine,
   isPreset,
+  isTextSize,
   label,
   median,
   nextPreset,
+  rowAbove,
+  rowBeneath,
   rateOf,
   rowText,
   sparkSlots,
@@ -37,7 +44,9 @@ import {
   sparkText,
   writePerMTok,
   type Calibration,
+  type GapName,
   type PresetName,
+  type TextSize,
   type WindowRate,
 } from './plan'
 
@@ -51,6 +60,12 @@ const rowAtom = atom({ plugin: 'plan-tax', key: 'row' } as const, null)
 const hiddenAtom = atom({ plugin: 'plan-tax', key: 'isHidden' } as const, false)
 const colorAtom = atom({ plugin: 'plan-tax', key: 'color' } as const, 'orchid')
 const compactingAtom = atom({ plugin: 'plan-tax', key: 'isCompacting' } as const, false)
+// The space between the band's rows and its text size: steps a surface maps to its own measures (/plan-tax gap, text).
+const gapAtom = atom({ plugin: 'plan-tax', key: 'gap' } as const, 'xs')
+// True once Replay Theater's hook has been seen running beneath this mod's on that mod's own row of the band: only
+// then can this mod draw beside its hint, and from then on the buttons live in that row for the session.
+const sharedAtom = atom({ plugin: 'plan-tax', key: 'sharesReplayRow' } as const, false)
+const textAtom = atom({ plugin: 'plan-tax', key: 'text' } as const, 'heading')
 
 type Snapshot = { usd: number; percents: Record<string, number> }
 
@@ -267,6 +282,7 @@ async function report($: EngineInterface, mem: Mem): Promise<string> {
   lines.push(`prompt cache: ${hit == null ? 'no turn yet' : `${hit}% of ${mem.promptTokens} prompt tokens read from cache this session`}`)
   lines.push(`session cost estimate $${(u.cost?.usd ?? 0).toFixed(2)}; warm turns measured this session: ${mem.turnBp.length}`)
   lines.push(`bar colour: ${await read($, colorAtom)} (/plan-tax color ${Object.keys(BAR_PRESETS).join(' | ')})`)
+  lines.push(`rows spaced ${await read($, gapAtom)} (/plan-tax gap ${GAPS.join(' | ')}); text ${await read($, textAtom)} (/plan-tax text ${TEXT_SIZES.join(' | ')})`)
   const row = await read($, rowAtom)
   if (row) lines.push(row.text)
   return lines.join('\n')
@@ -313,10 +329,24 @@ function forgetSession(mem: Mem): void {
   mem.turnBp.length = 0
 }
 
-/** The bar colour the person chose, from the store: session state goes back to its defaults on /clear. */
-async function loadColor($: EngineInterface): Promise<void> {
+/** The look the person chose (bar colour, row spacing, text size), from the store: session state goes back to its defaults on /clear. */
+async function loadLook($: EngineInterface): Promise<void> {
   const saved = await $.store.get('color')
   if (isPreset(saved)) await update($, colorAtom, () => saved)
+  const gap = await $.store.get('gap')
+  if (isGap(gap)) await update($, gapAtom, () => gap)
+  const text = await $.store.get('text')
+  if (isTextSize(text)) await update($, textAtom, () => text)
+}
+
+async function setGap($: EngineInterface, name: GapName): Promise<void> {
+  await $.store.set('gap', name)
+  await update($, gapAtom, () => name)
+}
+
+async function setText($: EngineInterface, name: TextSize): Promise<void> {
+  await $.store.set('text', name)
+  await update($, textAtom, () => name)
 }
 
 async function setColor($: EngineInterface, name: PresetName): Promise<void> {
@@ -324,15 +354,54 @@ async function setColor($: EngineInterface, name: PresetName): Promise<void> {
   await update($, colorAtom, () => name)
 }
 
+// The four buttons, wherever they are drawn: on the band's own row, or at the end of Replay Theater's.
+async function controls($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
+  const { Button } = $.ui.resolve(e)
+  const saved = await read($, colorAtom)
+  const color: PresetName = isPreset(saved) ? saved : 'orchid'
+  // Work a press starts is abandoned when the press ends, so each of these starts its work from a timer, in a
+  // dispatch of its own that returns the work (the way Skins runs its Compact button).
+  const recap = () => {
+    $.clock.after(1, () =>
+      $.prompt.submit({ text: RECAP_PROMPT }).catch((error: unknown) => $.ui.toast(`Recap failed: ${error instanceof Error ? error.message : String(error)}`)),
+    )
+  }
+  const isCompacting = (await read($, compactingAtom)) === true
+  const compact = () => {
+    void update($, compactingAtom, () => true)
+    // The timer returns the run, so its dispatch lasts until the compaction ends.
+    $.clock.after(1, () =>
+      $.command
+        .run({ command: 'compact' })
+        .catch((error: unknown) => $.ui.toast(`Compacting failed: ${error instanceof Error ? error.message : String(error)}`))
+        .finally(() => update($, compactingAtom, () => false)),
+    )
+  }
+  const canCompact = !e.props.isWorking && !isCompacting
+  return [
+    <Button key="recap" label="Recap" onPress={recap} />,
+    ...(canCompact ? [<Button key="compact" label="Compact" onPress={compact} />] : []),
+    <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />,
+    <Button key="hide" label="Hide" onPress={() => hide($)} />,
+  ]
+}
+
 export const register: Register = on => {
   const mem: Mem = { last: null, model: null, coldWritesSeen: 0, turnBp: [], cacheRead: 0, promptTokens: 0, lastTurnAt: null, startedAt: null }
   let ticker: { cancel: () => void } | null = null
+  // What the hook on Replay Theater's row found, at once and for this load of the module; `sharedAtom` carries it
+  // to the band, which draws again when it is written.
+  let sharesReplayRow = false
+
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | seed' })
+    await $.command.register({ name: 'plan-tax', description: 'Plan limits as bars; args: show | hide | reset | color <name> | gap <step> | text <size> | seed' })
     // A failure here must not cost the session its timer or its seed.
+    // A session, and a reload, start with the buttons on the band until Replay Theater is found beneath again.
+    // A reset that cannot be written must not cost the session its first draw.
+    await update($, sharedAtom, () => false).catch(() => undefined)
     try {
-      await loadColor($)
+      await loadLook($)
       await refresh($, mem, false)
     } catch (error) {
       $.ui.log(`plan-tax: first draw failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
@@ -351,7 +420,7 @@ export const register: Register = on => {
   // /clear, /resume and /branch reset session state to its defaults and skip session.start.
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     forgetSession(mem)
-    await loadColor($)
+    await loadLook($)
     await refresh($, mem, false)
     return next(e)
   })
@@ -420,6 +489,18 @@ export const register: Register = on => {
       )
       return { text: 'plan-tax: applying the look: /skin ii-board, then /skin band off.' }
     }
+    if (arg.startsWith('gap')) {
+      const name = arg.slice(3).trim()
+      if (!isGap(name)) return { text: `plan-tax: the space between rows is one of ${GAPS.join(', ')}.` }
+      await setGap($, name)
+      return { text: `plan-tax: rows are spaced ${name} now.` }
+    }
+    if (arg.startsWith('text')) {
+      const name = arg.slice(4).trim()
+      if (!isTextSize(name)) return { text: `plan-tax: the text size is one of ${TEXT_SIZES.join(', ')}.` }
+      await setText($, name)
+      return { text: `plan-tax: text is ${name} size now.` }
+    }
     if (arg.startsWith('color')) {
       const name = arg.slice(5).trim()
       if (!isPreset(name)) return { text: `plan-tax: colours are ${Object.keys(BAR_PRESETS).join(', ')}.` }
@@ -433,28 +514,30 @@ export const register: Register = on => {
     const row = await read($, rowAtom)
     if (e.props.hasSurvey || row === null || (await read($, hiddenAtom))) return next(e)
     const ui = $.ui.resolve(e)
-    const { Box, Button, Text } = ui
+    const { Box, Text } = ui
     // Vector surfaces (desktop, editor, mobile) get a rounded, outlined bar with a shimmer; the terminal gets cells.
     const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : null
     const saved = await read($, colorAtom)
     const color: PresetName = isPreset(saved) ? saved : 'orchid'
     const preset = BAR_PRESETS[color]
+    // A graphical surface has text sizes and spaces rows by its own steps; the terminal has one size and whole lines.
+    const savedGap = await read($, gapAtom)
+    const savedText = await read($, textAtom)
+    const textSize: TextSize = isTextSize(savedText) ? savedText : 'heading'
+    const sized = e.surface === 'terminal' ? {} : { size: textSize }
+    const rowGap = e.surface === 'terminal' || !isGap(savedGap) || savedGap === 'none' ? 0 : savedGap
     // A row an older version of this mod stored has no windows; it draws without bars until the next turn.
     const bars = (row.windows ?? []).map(w => {
       // The context bar takes a status colour as it fills: yellow from 80 %, red from 90 %.
       const colors = w.tone ? { ...preset, used: TONE_COLORS[w.tone] } : preset
-      const figure =
-        ` ${w.percentUsed}%` +
-        (w.coldPercent == null ? '' : ` +${formatBp(w.coldPercent)}`) +
-        (w.note ? ` · ${w.note}` : '') +
-        '  '
+      const figure = figureOf(w)
       if (Svg) {
         const alt = `${w.label} ${w.percentUsed}% used${w.coldPercent == null ? '' : `, a cold send adds ${formatBp(w.coldPercent)}`}`
         return (
           <Box flexDirection="row" alignItems="center">
-            <Text dimColor>{w.label} </Text>
+            <Text dimColor {...sized}>{w.label} </Text>
             <Svg source={barSvg(w.percentUsed, w.coldPercent, colors)} alt={alt} width={BAR_PX.width} height={BAR_PX.height} />
-            <Text>{figure}</Text>
+            <Text {...sized}>{figure}</Text>
           </Box>
         )
       }
@@ -471,26 +554,6 @@ export const register: Register = on => {
       )
     })
 
-    // Work a press starts is abandoned when the press ends, so each of these starts its work from a timer, in a
-    // dispatch of its own that returns the work (the way Skins runs its Compact button).
-    const recap = () => {
-      $.clock.after(1, () =>
-        $.prompt.submit({ text: RECAP_PROMPT }).catch((error: unknown) => $.ui.toast(`Recap failed: ${error instanceof Error ? error.message : String(error)}`)),
-      )
-    }
-    const isCompacting = (await read($, compactingAtom)) === true
-    const compact = () => {
-      void update($, compactingAtom, () => true)
-      // The timer returns the run, so its dispatch lasts until the compaction ends.
-      $.clock.after(1, () =>
-        $.command
-          .run({ command: 'compact' })
-          .catch((error: unknown) => $.ui.toast(`Compacting failed: ${error instanceof Error ? error.message : String(error)}`))
-          .finally(() => update($, compactingAtom, () => false)),
-      )
-    }
-    const cacheControls = e.props.isWorking || isCompacting ? [] : [<Button key="compact" label="Compact" onPress={compact} />]
-
     // Row three: this session's spend over the last five hours, as a sparkline.
     const spark = row.spark ?? []
     const sparkRow =
@@ -499,7 +562,7 @@ export const register: Register = on => {
       ) : Svg ? (
         [
           <Box flexDirection="row" alignItems="center">
-            <Text dimColor>Last 5h </Text>
+            <Text dimColor {...sized}>Last 5h </Text>
             <Svg source={sparkSvg(spark, SPARK_COLOR)} alt="This session's spend per 15 minutes over the last five hours" width={spark.length * 8} height={16} />
           </Box>,
         ]
@@ -512,23 +575,75 @@ export const register: Register = on => {
         ]
       )
 
-    // Row one: the bars, with Recap, Colour and Hide in the top right. Row two: the prompt cache, and Compact.
+    // Every button on one centred row above the bars, at any width: beside the bars they squeezed them in a narrow
+    // window, and a button is taller than a line of text. The three lines beneath hold no button, so they sit close.
+    // Where the buttons share Replay Theater's row (the hook below), this row is not drawn.
+    const ownControls = sharesReplayRow || (await read($, sharedAtom)) === true
+      ? []
+      : [
+          <Box key="controls-row" flexDirection="row" justifyContent="center" columnGap={1}>
+            {await controls($, e)}
+          </Box>,
+        ]
     return (
-      <Box flexDirection="column">
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-          <Box flexDirection="row" alignItems="center">{bars}</Box>
-          <Box flexDirection="row" columnGap={1}>
-            <Button key="recap" label="Recap" onPress={recap} />
-            <Button key="color" label="Colour" onPress={() => setColor($, nextPreset(color))} />
-            <Button key="hide" label="Hide" onPress={() => hide($)} />
-          </Box>
+      <Box key="band" flexDirection="column" rowGap={rowGap}>
+        {ownControls}
+        <Box key="bars" flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={2}>
+          {bars}
         </Box>
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-          <Text dimColor>{row.text}</Text>
-          <Box flexDirection="row">{cacheControls}</Box>
-        </Box>
+        <Text dimColor {...sized}>
+          {row.text}
+        </Text>
         {sparkRow}
       </Box>
     )
+  })
+
+  // Replay Theater's row ("3 edits to replay" and its Replay button). A mod draws only its own row, with one
+  // exception: a hook above another mod's may answer around that mod's row. So where this mod loads above Replay
+  // Theater, the buttons go at the far end of its row and the band is one line shorter. Too narrow for both, the
+  // surface's own layout wraps the buttons beneath the hint; nothing is measured here.
+  on('ui.render', { component: 'AbovePrompt', plugin: 'replay-theater' }, async ($, e, next) => {
+    const theirs = await next(e)
+    const theirRow = rowBeneath(next.trace, 'replay-theater')
+    // Not beneath this mod: the row is left exactly as it came, and the band keeps its buttons.
+    if (theirRow === 'absent') return theirs
+    if (!sharesReplayRow) {
+      sharesReplayRow = true
+      // A drawing writes no state, so the band is told from a timer, in a dispatch of its own; it then draws again
+      // without its buttons. Until that lands the buttons may show in both places for a moment.
+      // Should the timer be refused here, the band still finds the flag at its next draw.
+      try {
+        $.clock.after(1, () => update($, sharedAtom, () => true).catch(() => undefined))
+      } catch {
+        // Nothing to do: this draw goes on.
+      }
+    }
+    if (e.props.hasSurvey || (await read($, rowAtom)) === null || (await read($, hiddenAtom))) return theirs
+    const { Box } = $.ui.resolve(e)
+    const buttons = await controls($, e)
+    if (theirRow === 'empty') {
+      // Nothing to replay: the buttons hold the row alone, centred, as they are on the band's own row.
+      return (
+        <Box key="controls-row" flexDirection="row" justifyContent="center" columnGap={1}>
+          {buttons}
+        </Box>
+      )
+    }
+    return (
+      <Box key="shared-row" flexDirection="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" columnGap={2}>
+        {theirs}
+        <Box key="controls-row" flexDirection="row" columnGap={1}>
+          {buttons}
+        </Box>
+      </Box>
+    )
+  })
+
+  // The shared row belongs directly above the bars, wherever Replay Theater's place in the chain put it.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    if (!sharesReplayRow && (await read($, sharedAtom)) !== true) return next(e)
+    const rows = rowAbove(e.props.rows, 'replay-theater', 'plan-tax')
+    return next(rows === e.props.rows ? e : { ...e, props: { ...e.props, rows } })
   })
 }

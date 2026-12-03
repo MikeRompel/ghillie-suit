@@ -101,12 +101,12 @@ test('bars and the cache row, calibrated over turns, on every surface', async ($
     if (surface === 'terminal') {
       // 20 cells: 2 used and 3 for the cold write, inside an outline, no texture.
       const bar = await ui.find({ type: 'Text', text: /Usage \(5h\)/ })
-      expect(bar?.text).toBe('Usage (5h) ▕█████               ▏ 11.6% +1440 bp  ')
+      expect(bar?.text).toBe('Usage (5h) ▕█████               ▏ 11.6% +1440 bp')
       expect((await ui.find({ type: 'Text', text: /Context/ }))?.text).toContain('Context ▕')
     } else {
-      // The first bar is the context bar: 42 % of 140 px, in the default orchid, with the shimmer.
+      // The first bar is the context bar: 42 % of 120 px, in the default orchid, with the shimmer.
       const source = await svgOf(ui)
-      expect(source).toContain('class="used" x="0" y="0" width="59"')
+      expect(source).toContain('class="used" x="0" y="0" width="50"')
       expect(source).toContain('#da70d6')
       expect(source).toContain('@keyframes shimmer')
     }
@@ -137,7 +137,7 @@ test('a usage bar says when it fills at the window\'s rate, and the countdown mo
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.turn.complete(turn())
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /Usage \(5h\)/ }))?.text).toBe('Usage (5h) ▕████████████        ▏ 60% · full in 1h20m  ')
+  expect((await ui.find({ type: 'Text', text: /Usage \(5h\)/ }))?.text).toBe('Usage (5h) ▕████████████        ▏ 60% · full in 1h20m')
   expect((await ui.find({ type: 'Text', text: /re-writes/ }))?.text).toContain('cold in 1h')
 
   // Eighteen minutes on, the minute timer has redrawn the row.
@@ -493,4 +493,110 @@ test('where there are no plan windows the dollars are the bill, and stay', async
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'AskUserQuestion', questions: [ASKED] })
   expect(drawn).toEqual([{ question: ASKED.question, labels: ['Send anyway ($3.60)', 'Keep the cache cold'] }])
+})
+
+type Drawn = { props: Record<string, unknown> } | undefined
+const bandAt = (bodyColumns: number, surface: 'desktop' | 'terminal' = 'desktop') => ({ ...BAND, surface, props: { ...BAND.props, bodyColumns } }) as const
+
+test('every button sits on one centred row above the bars, at any width, Compact with them', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const columns of [70, 240]) {
+    const ui = await $.ui.mount(bandAt(columns))
+    const controls = (await ui.find({ key: 'controls-row' })) as (Drawn & { children?: readonly unknown[] }) | undefined
+    expect(controls?.props.justifyContent).toBe('center')
+    // All four are inside that row, in this order, and nowhere else.
+    expect(JSON.stringify(controls).match(/"key":"(recap|compact|color|hide)"/g)).toEqual(['"key":"recap"', '"key":"compact"', '"key":"color"', '"key":"hide"'])
+    expect((await ui.findAll({ type: 'Button' })).length).toBe(4)
+    // The bars may wrap among themselves when they do not fit the width.
+    expect(((await ui.find({ key: 'bars' })) as Drawn)?.props.flexWrap).toBe('wrap')
+    await ui.unmount()
+  }
+})
+
+test('while a turn runs there is nothing to compact, and the other three buttons stay', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isWorking: true } })
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Button' })).length).toBe(3)
+  await ui.unmount()
+})
+
+test('the lines sit close under the row of buttons, and the text is a step larger where a surface has sizes', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(bandAt(240))
+  expect(((await ui.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('xs')
+  expect(((await ui.find({ type: 'Text', text: /re-writes/ })) as Drawn)?.props.size).toBe('heading')
+  await ui.unmount()
+
+  // The terminal has one size, and its rows are whole lines already.
+  const terminal = await $.ui.mount(bandAt(240, 'terminal'))
+  expect(((await terminal.find({ type: 'Text', text: /re-writes/ })) as Drawn)?.props.size).toBeUndefined()
+  await terminal.unmount()
+})
+
+test('/plan-tax gap and /plan-tax text tune the spacing and the size live, and are remembered', async ($, on) => {
+  const { store } = world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount(bandAt(240))
+
+  expect((await runPlanTax($, 'gap md')).text).toContain('md')
+  expect(((await ui.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('md')
+  expect(store.get('gap')).toBe('md')
+
+  expect((await runPlanTax($, 'text body')).text).toContain('body')
+  expect(((await ui.find({ type: 'Text', text: /re-writes/ })) as Drawn)?.props.size).toBe('body')
+  expect(store.get('text')).toBe('body')
+
+  // What is not a step or a size is answered with the list, and changes nothing.
+  expect((await runPlanTax($, 'gap huge')).text).toContain('none, xs, sm, md, lg')
+  expect((await runPlanTax($, 'text giant')).text).toContain('caption, footnote, body, heading')
+  expect(store.get('gap')).toBe('md')
+  await ui.unmount()
+
+  // A new session draws with what was chosen.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const again = await $.ui.mount(bandAt(240))
+  expect(((await again.find({ key: 'band' })) as Drawn)?.props.rowGap).toBe('md')
+  await again.unmount()
+})
+
+// The kit asks a mod for its own row only, so the hook that draws beside Replay Theater's hint is not run here.
+// What it decides from is tested in plan.test.ts (rowBeneath, rowAbove); what the band does once the row is shared
+// is tested below, with the engine's state answering that it is.
+function sharingReplayRow(on: On) {
+  on('state.get', (_, e, next) => (e.plugin === 'plan-tax' && e.key === 'sharesReplayRow' ? { value: { value: true, version: 1 } } : next(e)))
+}
+
+test("once the buttons share Replay Theater's row the band draws none of its own: the bars and the lines only", async ($, on) => {
+  world(on)
+  sharingReplayRow(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const band = await $.ui.mount(bandAt(240, surface))
+    expect((await band.findAll({ type: 'Button' })).length).toBe(0)
+    expect(await band.find({ key: 'controls-row' })).toBeUndefined()
+    expect((await band.find({ type: 'Text', text: /re-writes/ }))?.text).toContain('re-writes')
+    await band.unmount()
+  }
+})
+
+test('a session starts with the buttons on the band, until Replay Theater is found beneath again', async ($, on) => {
+  world(on)
+  on('session.usage', () => usageAt(10, 1))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount(bandAt(240))
+  expect((await band.findAll({ type: 'Button' })).length).toBe(4)
+  expect(((await band.find({ key: 'controls-row' })) as Drawn)?.props.justifyContent).toBe('center')
+  await band.unmount()
 })

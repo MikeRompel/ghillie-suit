@@ -185,7 +185,7 @@ test('our skins name a colour for what is not a status: a number, a touched path
   for (const name of ['ii-board', 'night-owl-plum']) {
     const palette = resolveSkin(name, {})?.palette
 
-    for (const slot of ['number', 'created', 'edited', 'decision'] as const) {
+    for (const slot of ['number', 'keyword', 'created', 'edited', 'decision'] as const) {
       const colour = palette?.[slot]
 
       if (colour === undefined) {
@@ -270,4 +270,54 @@ test('a file this turn created or edited is named in a cool hue under our skins,
   const row = await $.ui.mount({ ...SITE, surface: 'terminal', component: 'ToolUse', requestId: 'tu9', props: call })
   expect(colourOf(await row.find({ type: 'Text', text: /Read/ }), '  src/old.ts')).toBe(iiBoard.palette.edited)
   await row.unmount()
+})
+
+/** A colour's lightness, 0 to 1: the mean of its brightest and darkest channel. */
+function lightnessOf(hex: string): number {
+  const channels = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+  return (Math.max(...channels) + Math.min(...channels)) / 2
+}
+
+test('in a code card under our skins a number is hot pink and a keyword a lighter, brighter blue than the accent', () => {
+  for (const name of ['ii-board', 'night-owl-plum']) {
+    const palette = resolveSkin(name, {})?.palette
+
+    if (palette?.number === undefined || palette.keyword === undefined) {
+      throw new Error(`${name} names no number or keyword colour`)
+    }
+
+    // Hot pink stands out on plum, where the violet it replaced did not.
+    const number = hueOf(palette.number)
+    expect(number.hue >= 320 && number.hue <= 345 && number.saturation >= 0.4, `${name} number ${palette.number} is a hot pink`).toBe(true)
+
+    const keyword = hueOf(palette.keyword)
+    expect(keyword.hue >= 200 && keyword.hue <= 235, `${name} keyword ${palette.keyword} is a blue`).toBe(true)
+    expect(lightnessOf(palette.keyword)).toBeGreaterThan(lightnessOf(palette.user))
+
+    const card = codeSvg('const n = 42', 'ts', palette, 600).source
+    expect(card).toContain(`fill:${palette.keyword};font-weight:600`)
+    expect(card).toContain(`fill:${palette.number}`)
+  }
+
+  // A skin that names no keyword colour keeps upstream's: its accent.
+  expect(codeSvg('const n = 42', 'ts', noir.palette, 600).source).toContain(`fill:${noir.palette.user};font-weight:600`)
+})
+
+test('the Copy control on a card is an icon, and is still named Copy', async ($, on) => {
+  stubEngine(on)
+  on('ui.copy', () => ({ value: { isCopied: true } }))
+  await startDesktop($, on)
+
+  const ui = await $.ui.mount({
+    ...SITE,
+    surface: 'desktop',
+    component: 'AssistantMessage',
+    requestId: 'm1',
+    props: { text: 'Here:\n\n\`\`\`ts\nconst n = 42\n\`\`\`\n', isFirstOfReply: true },
+  })
+  const button = (await ui.find({ type: 'Button' })) as { props: { label?: string }; children?: readonly unknown[] } | undefined
+
+  expect(button?.props.label).toBe('Copy')
+  expect(button?.children).toEqual(['⧉'])
+  await ui.unmount()
 })

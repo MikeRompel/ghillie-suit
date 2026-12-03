@@ -10,6 +10,7 @@ import {
   coldUsd,
   contextTone,
   fmtDuration,
+  figureOf,
   formatBp,
   fullNote,
   hitRate,
@@ -27,6 +28,8 @@ import {
   tint,
   writePerMTok,
   type Calibration,
+  rowAbove,
+  rowBeneath,
 } from './plan'
 
 const fresh = (): Calibration => ({ dp: 0, dusd: 0, turns: 0 })
@@ -78,10 +81,10 @@ test('barCells: used, the cold write on top, the rest free; never past the width
 
 test('barSvg: rounded outline, solid fill, cold segment on top, shimmer, no texture', async () => {
   const svg = barSvg(25, 10)
-  expect(svg).toContain('width="140" height="12"')
+  expect(svg).toContain('width="120" height="14"')
   expect(svg).toContain('rx="5.5" fill="none" stroke=')
-  expect(svg).toContain('class="used" x="0" y="0" width="35"')
-  expect(svg).toContain('class="cold" x="35" y="0" width="14"')
+  expect(svg).toContain('class="used" x="0" y="0" width="30"')
+  expect(svg).toContain('class="cold" x="30" y="0" width="12"')
   expect(svg).toContain('@keyframes shimmer')
   expect(svg).toContain('prefers-reduced-motion')
   expect(svg).not.toContain('pattern')
@@ -91,7 +94,7 @@ test('barSvg: nothing used has no shimmer; a cold write past the end is clipped'
   const empty = barSvg(0, null)
   expect(empty).toContain('class="used" x="0" y="0" width="0"')
   expect(empty).not.toContain('class="shine"')
-  expect(barSvg(95, 30)).toContain('class="cold" x="133" y="0" width="7"')
+  expect(barSvg(95, 30)).toContain('class="cold" x="114" y="0" width="6"')
 })
 
 test('bar colours: orchid by default, presets cycle and wrap', async () => {
@@ -278,4 +281,41 @@ test("inPlanUnits: Cache Tax's other lines", async () => {
     'resuming cold. The first message re-writes 180,000 tokens, about 2880 bp of 5h · 360 bp of 7d. /clear and paste a summary if you only need the conclusions.',
   )
   expect(inPlanUnits('If it is, this message re-writes them at $20/MTok = $3.60.', RATES)).toBe('If it is, this message re-writes them, about 2880 bp of 5h · 360 bp of 7d.')
+})
+
+const THREE = [
+  { label: 'Context', percentUsed: 42, coldPercent: null, note: '' },
+  { label: 'Usage (5h)', percentUsed: 60, coldPercent: 4, note: 'full in 1h20m' },
+  { label: 'Usage (7d)', percentUsed: 31, coldPercent: 0.5, note: '' },
+]
+
+test('figureOf: what follows a bar', async () => {
+  expect(figureOf(THREE[0]!)).toBe(' 42%')
+  expect(figureOf(THREE[1]!)).toBe(' 60% +400 bp · full in 1h20m')
+  expect(figureOf(THREE[2]!)).toBe(' 31% +50 bp')
+})
+
+test('rowAbove: one mod\'s row moves to sit directly above another\'s, and nothing else moves', async () => {
+  const rows = [{ plugin: 'a' }, { plugin: 'plan-tax' }, { plugin: 'b' }, { plugin: 'replay-theater' }]
+  expect(rowAbove(rows, 'replay-theater', 'plan-tax').map(r => r.plugin)).toEqual(['a', 'replay-theater', 'plan-tax', 'b'])
+  const below = [{ plugin: 'replay-theater' }, { plugin: 'a' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(below, 'replay-theater', 'plan-tax').map(r => r.plugin)).toEqual(['a', 'replay-theater', 'plan-tax'])
+  // Already there, or one of the two missing: the same list comes back, untouched.
+  const there = [{ plugin: 'replay-theater' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(there, 'replay-theater', 'plan-tax')).toBe(there)
+  const alone = [{ plugin: 'a' }, { plugin: 'plan-tax' }]
+  expect(rowAbove(alone, 'replay-theater', 'plan-tax')).toBe(alone)
+})
+
+test('rowBeneath: what another mod\'s hook did with its own row, read from the links that ran beneath', async () => {
+  const link = (plugin: string) => ({ plugin })
+  // It answered itself, so the chain stopped at it: there is a hint to draw beside.
+  expect(rowBeneath([link('replay-theater')], 'replay-theater')).toBe('drawn')
+  // It passed, and the engine beneath drew nothing of its own.
+  expect(rowBeneath([link('replay-theater'), link('engine')], 'replay-theater')).toBe('empty')
+  // It is not beneath at all: not installed, or loaded above, where only the turns it passes come this far.
+  expect(rowBeneath([link('engine')], 'replay-theater')).toBe('absent')
+  expect(rowBeneath([], 'replay-theater')).toBe('absent')
+  // A mod between the two that answers the row itself: there is still something drawn to sit beside.
+  expect(rowBeneath([link('replay-theater'), link('other')], 'replay-theater')).toBe('drawn')
 })

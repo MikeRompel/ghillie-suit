@@ -135,7 +135,7 @@ export function nextPreset(name: string): PresetName {
   return names[(names.indexOf(name as PresetName) + 1) % names.length] ?? "orchid"
 }
 /** The drawn bar's size in CSS pixels. */
-export const BAR_PX = { width: 140, height: 12 }
+export const BAR_PX = { width: 120, height: 14 }
 
 /**
  * One plan window as an SVG bar for the surfaces that draw vectors: a rounded outline, the used share filled solid,
@@ -168,6 +168,21 @@ export function median(values: number[]): number | null {
   const mid = Math.floor(s.length / 2)
   return s.length % 2 ? (s[mid] ?? null) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2
 }
+
+/** What follows a bar: its percentage, what a cold send would add to it, and when it fills. */
+export function figureOf(w: { percentUsed: number; coldPercent: number | null; note: string }): string {
+  return ` ${w.percentUsed}%` + (w.coldPercent == null ? "" : ` +${formatBp(w.coldPercent)}`) + (w.note ? ` · ${w.note}` : "")
+}
+
+/** The space between the band's rows, as a step the surface maps to its own spacing. */
+export const GAPS = ["none", "xs", "sm", "md", "lg"] as const
+export type GapName = (typeof GAPS)[number]
+export const isGap = (name: unknown): name is GapName => typeof name === "string" && (GAPS as readonly string[]).includes(name)
+
+/** The band's text size, as a step the surface maps to its own type sizes. */
+export const TEXT_SIZES = ["caption", "footnote", "body", "heading"] as const
+export type TextSize = (typeof TEXT_SIZES)[number]
+export const isTextSize = (name: unknown): name is TextSize => typeof name === "string" && (TEXT_SIZES as readonly string[]).includes(name)
 
 /** `five_hour` reads as `Usage (5h)`, `seven_day` as `Usage (7d)`, a model's window as `Usage (7d fable)`; any other kind as itself. */
 export function label(kind: string): string {
@@ -379,4 +394,31 @@ export function sparkSvg(values: readonly number[], color: string): string {
     })
     .join("")
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${values.length * step}" height="${height}" viewBox="0 0 ${values.length * step} ${height}">${bars}</svg>`
+}
+
+/**
+ * The rows of the band with `theirs`' row moved to sit directly above `mine`'s. Where either is missing, or it
+ * sits there already, the same list comes back, so a caller can tell that nothing is to be rearranged.
+ */
+export function rowAbove<R extends { plugin: string }>(rows: readonly R[], theirs: string, mine: string): readonly R[] {
+  const their = rows.find(r => r.plugin === theirs)
+  const at = rows.findIndex(r => r.plugin === mine)
+  if (their === undefined || at < 0 || rows[at - 1] === their) return rows
+  const rest = rows.filter(r => r !== their)
+  const to = rest.findIndex(r => r.plugin === mine)
+  return [...rest.slice(0, to), their, ...rest.slice(to)]
+}
+
+/**
+ * What another mod's hook did with its own row of the band, read from the links that ran beneath the caller
+ * (`next.trace`: nearest first, the engine's last, and ending early at a link that answered by itself).
+ *
+ * - `absent`: no hook of that mod ran beneath. It is not installed, or it loads above the caller, where only the
+ *   draws it passes on come this far; nothing may be concluded from those.
+ * - `drawn`: it ran and the chain ended at a mod's own answer, so there is a row to draw beside.
+ * - `empty`: it ran and passed to the engine, which draws nothing of its own there.
+ */
+export function rowBeneath(trace: readonly { plugin: string }[], plugin: string): 'absent' | 'drawn' | 'empty' {
+  if (!trace.some(link => link.plugin === plugin)) return 'absent'
+  return trace[trace.length - 1]?.plugin === 'engine' ? 'empty' : 'drawn'
 }
