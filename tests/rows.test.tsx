@@ -843,6 +843,38 @@ test('with tables as text the desktop gets a text grid and the app’s own code 
   expect(await stock.find({ type: 'Text', text: 'stock row' })).toBeDefined()
 })
 
+test('with tables as text a desktop table copies a row, a column and a link on their own', async ($, on) => {
+  stubEngine(on)
+  const copied: string[] = []
+  on('ui.copy', ($, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  await runSkin($, 'tables text')
+
+  const text = '| Open | What |\n|---|---|\n| https://a.example/x | **Signs** in |\n| [Docs](https://b.example/y). | `ok` |'
+  const ui = await $.ui.mount({ ...SITE, surface: 'desktop', component: 'AssistantMessage', requestId: 'tc1', props: { text, isFirstOfReply: true } })
+  await ui.press({ key: 'copy-0-row-0' })
+  await ui.press({ key: 'copy-0-col-0' })
+  await ui.press({ key: 'copy-0-col-1' })
+  await ui.press({ key: 'copy-0-link-0-0' })
+  await ui.press({ key: 'copy-0-link-1-0' })
+  await ui.unmount()
+
+  expect(copied).toEqual([
+    'https://a.example/x\tSigns in',
+    'https://a.example/x\nDocs https://b.example/y.',
+    'Signs in\nok',
+    'https://a.example/x',
+    'https://b.example/y',
+  ])
+
+  // The terminal's grid is sized by the cell and keeps only the frame's two copies.
+  const terminal = await $.ui.mount({ ...SITE, surface: 'terminal', component: 'AssistantMessage', requestId: 'tc2', props: { text, isFirstOfReply: true } })
+  expect(await terminal.find({ type: 'Button', key: 'copy-0-row-0' })).toBeUndefined()
+  await terminal.unmount()
+})
+
 test('with tables as text a long desktop cell is drawn whole for the app to wrap, never cut with … (#105)', async ($, on) => {
   stubEngine(on)
   await runSkin($, 'tables text')
