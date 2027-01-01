@@ -8,6 +8,8 @@ plugin: use the lines in this section instead, and do not install both.
 
 What the fork adds:
 
+- **Text tables.** Under our two skins a desktop table is a grid of text you can select, with a copy button on each
+  row, each column and each link. Code keeps its card. Upstream's skins keep upstream's table card.
 - **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
 - **Two skins:** `ii-board` and `night-owl-plum`, both on plum cards, both keeping red, orange, yellow and green
   for statuses and using cool hues and hot pink for everything else. Under them a number in code, the path of a
