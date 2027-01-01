@@ -79,7 +79,9 @@ export const PATCHES = [
     to:
       '  readonly ansi?: Palette\n' +
       "  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.\n" +
-      '  readonly desktopWords?: true\n}',
+      '  readonly desktopWords?: true\n' +
+      '  // Ghillie Suit: under this skin a table is a grid of text the desktop can select and copy from, not a card.\n' +
+      '  readonly textTables?: true\n}',
   },
   { file: 'hooks/custom.ts', name: 'word cap', from: 'const MAX_WORDS = 12', to: 'const MAX_WORDS = 200' },
   {
@@ -88,7 +90,8 @@ export const PATCHES = [
     from: '    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n  }',
     to:
       '    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n' +
-      '    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n  }',
+      '    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n' +
+      '    ...(base.textTables === undefined ? {} : { textTables: base.textTables }),\n  }',
   },
   {
     file: 'hooks/designer.ts',
@@ -264,18 +267,6 @@ export const PATCHES = [
     to: "})\n\ntest('with tables as text a desktop table copies a row, a column and a link on their own', async ($, on) => {\n  stubEngine(on)\n  const copied: string[] = []\n  on('ui.copy', ($, e) => {\n    copied.push(e.text)\n    return { value: { isCopied: true } }\n  })\n  await runSkin($, 'tables text')\n\n  const text = '| Open | What |\\n|---|---|\\n| https://a.example/x | **Signs** in |\\n| [Docs](https://b.example/y). | `ok` |'\n  const ui = await $.ui.mount({ ...SITE, surface: 'desktop', component: 'AssistantMessage', requestId: 'tc1', props: { text, isFirstOfReply: true } })\n  await ui.press({ key: 'copy-0-row-0' })\n  await ui.press({ key: 'copy-0-col-0' })\n  await ui.press({ key: 'copy-0-col-1' })\n  await ui.press({ key: 'copy-0-link-0-0' })\n  await ui.press({ key: 'copy-0-link-1-0' })\n  await ui.unmount()\n\n  expect(copied).toEqual([\n    'https://a.example/x\\tSigns in',\n    'https://a.example/x\\nDocs https://b.example/y.',\n    'Signs in\\nok',\n    'https://a.example/x',\n    'https://b.example/y',\n  ])\n\n  // The terminal's grid is sized by the cell and keeps only the frame's two copies.\n  const terminal = await $.ui.mount({ ...SITE, surface: 'terminal', component: 'AssistantMessage', requestId: 'tc2', props: { text, isFirstOfReply: true } })\n  expect(await terminal.find({ type: 'Button', key: 'copy-0-row-0' })).toBeUndefined()\n  await terminal.unmount()\n})\n\ntest('with tables as text a long desktop cell is drawn whole for the app to wrap, never cut with … (#105)', async ($, on) => {\n  stubEngine(on)",
   },
   // Under our skins a desktop table is text, not a card.
-  {
-    file: "hooks/skin.ts",
-    name: "textTables on Skin",
-    from: "  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.\n  readonly desktopWords?: true\n}\n",
-    to: "  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.\n  readonly desktopWords?: true\n  // Ghillie Suit: under this skin a table is a grid of text the desktop can select and copy from, not a card.\n  readonly textTables?: true\n}\n",
-  },
-  {
-    file: "hooks/custom.ts",
-    name: "made skins keep textTables",
-    from: "    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n  }\n}",
-    to: "    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n    ...(base.textTables === undefined ? {} : { textTables: base.textTables }),\n  }\n}",
-  },
   {
     file: "hooks/rows.tsx",
     name: "text tables under our skins",
