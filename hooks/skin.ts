@@ -42,6 +42,8 @@ export type Skin = {
   readonly ansi?: Palette
   // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.
   readonly desktopWords?: true
+  // Ghillie Suit: under this skin a table is a grid of text the desktop can select and copy from, not a card.
+  readonly textTables?: true
 }
 
 export type IconSet = 'unicode' | 'ascii'

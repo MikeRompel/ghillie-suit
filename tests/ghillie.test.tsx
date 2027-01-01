@@ -321,3 +321,41 @@ test('the Copy control on a card is an icon, and is still named Copy', async ($,
   expect(button?.children).toEqual(['⧉'])
   await ui.unmount()
 })
+
+test('under our skins a desktop table is text with its own copies, and code keeps its card; an upstream skin keeps the table card', async ($, on) => {
+  stubEngine(on)
+  const copied: string[] = []
+  on('ui.copy', ($, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } }
+  })
+  await startDesktop($, on)
+  const reply = (requestId: string) =>
+    ({
+      ...SITE,
+      surface: 'desktop',
+      component: 'AssistantMessage',
+      requestId,
+      props: { text: '| Open | What |\n|---|---|\n| https://a.example/x | Signs in |\n\n```ts\nconst a = 1\n```', isFirstOfReply: true },
+    }) as const
+  const svgs = async (ui: { findAll: (q: { type: string }) => Promise<unknown> }) => ((await ui.findAll({ type: 'Svg' })) as unknown[]).length
+
+  await runSkin($, 'gruvbox')
+  const stock = await $.ui.mount(reply('tt0'))
+  expect(await svgs(stock), 'upstream: the table and the code are both cards').toBe(2)
+  await stock.unmount()
+
+  await runSkin($, 'ii-board')
+  const ours = await $.ui.mount(reply('tt1'))
+  expect(await svgs(ours), 'ours: only the code is a card').toBe(1)
+  expect(await ours.find({ type: 'Text', text: /a\.example/ })).toBeDefined()
+  await ours.press({ key: 'copy-0-row-0' })
+  await ours.press({ key: 'copy-0-col-1' })
+  await ours.press({ key: 'copy-0-link-0-0' })
+  await ours.unmount()
+  expect(copied).toEqual(['https://a.example/x\tSigns in', 'Signs in', 'https://a.example/x'])
+
+  expect(resolveSkin('night-owl-plum', {})?.textTables).toBe(true)
+  expect(resolveSkin('my-board', { 'my-board': { name: 'my-board', label: 'Mine', base: 'ii-board', palette: {}, spinner: [], done: [] } })?.textTables).toBe(true)
+  expect(resolveSkin('gruvbox', {})?.textTables).toBeUndefined()
+})

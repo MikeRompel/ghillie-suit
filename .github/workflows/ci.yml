@@ -19,16 +19,14 @@ jobs:
   check:
     name: check (${{ matrix.os }}, claude ${{ matrix.claude }})
     runs-on: ${{ matrix.os }}
-    # The latest build may change the plugin API before skins catches up; it reports, it does not block.
-    continue-on-error: ${{ matrix.claude == 'latest' }}
+    # Ghillie Suit: the latest build is the only one we test, so a failure there blocks.
+    continue-on-error: false
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        claude: ['2.1.288']
-        include:
-          - os: ubuntu-latest
-            claude: latest
+        # Ghillie Suit: the build we use. 2.1.288 refuses a Button with both a label and an icon, which our copy buttons are.
+        claude: [latest]
     defaults:
       run:
         shell: bash

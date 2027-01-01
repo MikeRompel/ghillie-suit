@@ -23,6 +23,8 @@ plugin: use the lines in this section instead, and do not install both.
 
 What the fork adds:
 
+- **Text tables.** Under our two skins a desktop table is a grid of text you can select, with a copy button on each
+  row, each column and each link. Code keeps its card. Upstream's skins keep upstream's table card.
 - **Filled cards.** Code, diff, table, shell, chart and math cards get the skin's surface colour behind them.
 - **Two skins:** \`ii-board\` and \`night-owl-plum\`, both on plum cards, both keeping red, orange, yellow and green
   for statuses and using cool hues and hot pink for everything else. Under them a number in code, the path of a
@@ -77,7 +79,9 @@ export const PATCHES = [
     to:
       '  readonly ansi?: Palette\n' +
       "  // Ghillie Suit: on the desktop, show one of this skin's spinner words where the app would only say `Working`.\n" +
-      '  readonly desktopWords?: true\n}',
+      '  readonly desktopWords?: true\n' +
+      '  // Ghillie Suit: under this skin a table is a grid of text the desktop can select and copy from, not a card.\n' +
+      '  readonly textTables?: true\n}',
   },
   { file: 'hooks/custom.ts', name: 'word cap', from: 'const MAX_WORDS = 12', to: 'const MAX_WORDS = 200' },
   {
@@ -86,7 +90,8 @@ export const PATCHES = [
     from: '    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n  }',
     to:
       '    ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),\n' +
-      '    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n  }',
+      '    ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),\n' +
+      '    ...(base.textTables === undefined ? {} : { textTables: base.textTables }),\n  }',
   },
   {
     file: 'hooks/designer.ts',
@@ -217,5 +222,68 @@ export const PATCHES = [
       '      <Button key={key} label={label} plain dimColor onPress={() => copy(text)}>\n' +
       "        {label === 'Copy' ? '⧉' : label}\n" +
       '      </Button>',
+  },
+  // A desktop text table copies a row, a column or a link on its own.
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 1",
+    from: "const NATURAL_SHARE = 0.55\n\n// A grid of cells, so columns line up in the terminal's monospace and in the desktop\n// app's proportional font alike. `control`, such as a Copy button, sits on the frame's",
+    to: "const NATURAL_SHARE = 0.55\n\n// The cells the row's own Copy button takes at the end of a desktop row.\nconst ROW_COPY = 3\n\n// A cell as the clipboard takes it: the text a reader sees, a link as its address.\nexport const plainCell = (cell: string): string =>\n  cell\n    .replace(/\\[([^\\]]*)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g, (_, label: string, url: string) => (label === '' || label === url ? url : `${label} ${url}`))\n    .replace(/<(https?:\\/\\/[^\\s>]+)>/g, '$1')\n    .replace(/(\\*\\*|__|`)/g, '')\n    .split(/\\s+/)\n    .filter(Boolean)\n    .join(' ')\n\n// The addresses in a cell, each once, without the punctuation a sentence ends one on.\nexport const linksOf = (cell: string): string[] => [\n  ...new Set((cell.match(/https?:\\/\\/[^\\s<>()[\\]`|]+/g) ?? []).map(link => link.replace(/[.,;:!?*_'\"]+$/, ''))),\n]\n\n// A grid of cells, so columns line up in the terminal's monospace and in the desktop\n// app's proportional font alike. `control`, such as a Copy button, sits on the frame's",
+  },
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 2",
+    from: "// full: unlike the desktop card, the terminal has no tooltip to read a cut cell by (#59).\nexport function tableRows(look: Look, table: Table, maxWidth: number, control?: ReturnType<Ui['Button']>, foldKey = 'fold-table') {\n  const { Box, Text } = look.ui\n  const rows = table.rows.slice(0, shownCount(look, foldKey, table.rows.length, FOLD_ROWS))\n  const { palette } = look.skin\n  const widths = columnWidths(table, maxWidth - 4, CELL_PAD * 2)\n  const natural = widths.reduce((sum, width) => sum + width + CELL_PAD * 2, 2)\n  const isFluid = natural > maxWidth * NATURAL_SHARE\n  // A fluid column grows from nothing, padding included, so its share counts the padding",
+    to: "// full: unlike the desktop card, the terminal has no tooltip to read a cut cell by (#59).\nexport function tableRows(look: Look, table: Table, maxWidth: number, control?: ReturnType<Ui['Button']>, foldKey = 'fold-table') {\n  const { Box, Text, Button } = look.ui\n  // The desktop's grid carries its own copies: a column from its header, a row from its\n  // end, a link from under its cell. The terminal's grid is sized by the cell and keeps none.\n  const copy = look.surface === 'terminal' ? undefined : look.copy\n  const copyKey = foldKey.replace(/^fold/, 'copy')\n  const copyOf = (key: string, label: string, text: string, face = '⧉') =>\n    copy === undefined ? (\n      ''\n    ) : (\n      <Button key={`${copyKey}-${key}`} label={label} plain dimColor onPress={() => copy(text)}>\n        {face}\n      </Button>\n    )\n  const rows = table.rows.slice(0, shownCount(look, foldKey, table.rows.length, FOLD_ROWS))\n  const { palette } = look.skin\n  const widths = columnWidths(table, maxWidth - 4, CELL_PAD * 2)\n  const natural = widths.reduce((sum, width) => sum + width + CELL_PAD * 2, 2 + (copy === undefined ? 0 : ROW_COPY))\n  const isFluid = natural > maxWidth * NATURAL_SHARE\n  // A fluid column grows from nothing, padding included, so its share counts the padding",
+  },
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 3",
+    from: "      ? { width: 0, flexGrow: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 1 }\n      : { width: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 0 }\n  const row = (cells: readonly string[], isHeader: boolean, band: string | undefined) => (\n    <Box flexDirection=\"row\" {...(band === undefined ? {} : { backgroundColor: band })}>\n      {cells.map((cell, i) => (",
+    to: "      ? { width: 0, flexGrow: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 1 }\n      : { width: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 0 }\n  const row = (cells: readonly string[], isHeader: boolean, band: string | undefined, at = 0) => (\n    <Box flexDirection=\"row\" {...(band === undefined ? {} : { backgroundColor: band })}>\n      {cells.map((cell, i) => (",
+  },
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 4",
+    from: "              </Text>\n            ))\n          ) : (\n            // The desktop's column is narrower than the width it reports and its font is",
+    to: "              </Text>\n            ))\n          ) : isHeader && copy !== undefined ? (\n            <Box flexDirection=\"row\" gap={1}>\n              <Text color={palette.fg} bold wrap=\"wrap\">\n                {cell.split(/\\s+/).filter(Boolean).join(' ')}\n              </Text>\n              {copyOf(`col-${i}`, `Copy column ${plainCell(cell)}`, table.rows.map(each => plainCell(each[i] ?? '')).join('\\n'))}\n            </Box>\n          ) : (\n            // The desktop's column is narrower than the width it reports and its font is",
+  },
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 5",
+    from: "            </Text>\n          )}\n        </Box>\n      ))}\n    </Box>\n  )",
+    to: "            </Text>\n          )}\n          {isHeader ? '' : linksOf(cell).map((link, n) => copyOf(`link-${at}-${i}${n === 0 ? '' : `-${n}`}`, `Copy ${link}`, link, '⧉ link'))}\n        </Box>\n      ))}\n      {copy === undefined ? (\n        ''\n      ) : (\n        <Box width={ROW_COPY} flexShrink={0} justifyContent=\"flex-end\">\n          {isHeader ? '' : copyOf(`row-${at}`, `Copy row ${at + 1}`, cells.map(plainCell).join('\\t'))}\n        </Box>\n      )}\n    </Box>\n  )",
+  },
+  {
+    file: "hooks/rows.tsx",
+    name: "table copies 6",
+    from: "    <Box flexDirection=\"column\" borderStyle=\"round\" borderColor={palette.muted}>\n      {row(table.header, true, palette.surface)}\n      {rows.map((cells, i) => row(cells, false, i % 2 === 1 ? palette.zebra : undefined))}\n    </Box>,\n    { control, box: { marginY: fold === '' ? 1 : 0, ...(isFluid ? { width: '100%' } : { alignSelf: 'flex-start' }) } },",
+    to: "    <Box flexDirection=\"column\" borderStyle=\"round\" borderColor={palette.muted}>\n      {row(table.header, true, palette.surface)}\n      {rows.map((cells, i) => row(cells, false, i % 2 === 1 ? palette.zebra : undefined, i))}\n    </Box>,\n    { control, box: { marginY: fold === '' ? 1 : 0, ...(isFluid ? { width: '100%' } : { alignSelf: 'flex-start' }) } },",
+  },
+  {
+    file: "tests/rows.test.tsx",
+    name: "table copies test 1",
+    from: "})\n\ntest('with tables as text a long desktop cell is drawn whole for the app to wrap, never cut with … (#105)', async ($, on) => {\n  stubEngine(on)",
+    to: "})\n\ntest('with tables as text a desktop table copies a row, a column and a link on their own', async ($, on) => {\n  stubEngine(on)\n  const copied: string[] = []\n  on('ui.copy', ($, e) => {\n    copied.push(e.text)\n    return { value: { isCopied: true } }\n  })\n  await runSkin($, 'tables text')\n\n  const text = '| Open | What |\\n|---|---|\\n| https://a.example/x | **Signs** in |\\n| [Docs](https://b.example/y). | `ok` |'\n  const ui = await $.ui.mount({ ...SITE, surface: 'desktop', component: 'AssistantMessage', requestId: 'tc1', props: { text, isFirstOfReply: true } })\n  await ui.press({ key: 'copy-0-row-0' })\n  await ui.press({ key: 'copy-0-col-0' })\n  await ui.press({ key: 'copy-0-col-1' })\n  await ui.press({ key: 'copy-0-link-0-0' })\n  await ui.press({ key: 'copy-0-link-1-0' })\n  await ui.unmount()\n\n  expect(copied).toEqual([\n    'https://a.example/x\\tSigns in',\n    'https://a.example/x\\nDocs https://b.example/y.',\n    'Signs in\\nok',\n    'https://a.example/x',\n    'https://b.example/y',\n  ])\n\n  // The terminal's grid is sized by the cell and keeps only the frame's two copies.\n  const terminal = await $.ui.mount({ ...SITE, surface: 'terminal', component: 'AssistantMessage', requestId: 'tc2', props: { text, isFirstOfReply: true } })\n  expect(await terminal.find({ type: 'Button', key: 'copy-0-row-0' })).toBeUndefined()\n  await terminal.unmount()\n})\n\ntest('with tables as text a long desktop cell is drawn whole for the app to wrap, never cut with … (#105)', async ($, on) => {\n  stubEngine(on)",
+  },
+  // Under our skins a desktop table is text, not a card.
+  {
+    file: "hooks/rows.tsx",
+    name: "text tables under our skins",
+    from: "  }\n\n  return Svg === undefined ? (\n    tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)\n  ) : (",
+    to: "  }\n\n  // Ghillie Suit: a skin with textTables keeps its tables as text; a phone still gets the card.\n  return Svg === undefined || (look.skin.textTables === true && look.surface !== 'mobile') ? (\n    tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)\n  ) : (",
+  },
+  // CI tests the build we run.
+  {
+    file: '.github/workflows/ci.yml',
+    name: "ci runs on the latest build",
+    from: "        claude: ['2.1.288']\n        include:\n          - os: ubuntu-latest\n            claude: latest\n",
+    to: "        # Ghillie Suit: the build we use. 2.1.288 refuses a Button with both a label and an icon, which our copy buttons are.\n        claude: [latest]\n",
+  },
+  {
+    file: '.github/workflows/ci.yml',
+    name: "a failure on the latest build blocks",
+    from: "    # The latest build may change the plugin API before skins catches up; it reports, it does not block.\n    continue-on-error: ${{ matrix.claude == 'latest' }}\n",
+    to: "    # Ghillie Suit: the latest build is the only one we test, so a failure there blocks.\n    continue-on-error: false\n",
   },
 ]

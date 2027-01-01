@@ -78,6 +78,7 @@ export function resolveSkin(name: string, custom: Customs): Skin | undefined {
     done: made.done.length > 0 ? made.done : base.done,
     ...(base.ansi === undefined ? {} : { ansi: { ...base.ansi, ...made.palette } }),
     ...(base.desktopWords === undefined ? {} : { desktopWords: base.desktopWords }),
+    ...(base.textTables === undefined ? {} : { textTables: base.textTables }),
   }
 }
 

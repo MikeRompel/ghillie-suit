@@ -335,17 +335,47 @@ const JUSTIFY = { left: 'flex-start', right: 'flex-end', center: 'center' } as c
 // app reports the window's width, wider than the transcript column a reply sits in.
 const NATURAL_SHARE = 0.55
 
+// The cells the row's own Copy button takes at the end of a desktop row.
+const ROW_COPY = 3
+
+// A cell as the clipboard takes it: the text a reader sees, a link as its address.
+export const plainCell = (cell: string): string =>
+  cell
+    .replace(/\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => (label === '' || label === url ? url : `${label} ${url}`))
+    .replace(/<(https?:\/\/[^\s>]+)>/g, '$1')
+    .replace(/(\*\*|__|`)/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+
+// The addresses in a cell, each once, without the punctuation a sentence ends one on.
+export const linksOf = (cell: string): string[] => [
+  ...new Set((cell.match(/https?:\/\/[^\s<>()[\]`|]+/g) ?? []).map(link => link.replace(/[.,;:!?*_'"]+$/, ''))),
+]
+
 // A grid of cells, so columns line up in the terminal's monospace and in the desktop
 // app's proportional font alike. `control`, such as a Copy button, sits on the frame's
 // top border at the right, as ╭──── Copy ─╮.
 // Past FOLD_ROWS rows it folds under `foldKey`. Long cells wrap within their column in
 // full: unlike the desktop card, the terminal has no tooltip to read a cut cell by (#59).
 export function tableRows(look: Look, table: Table, maxWidth: number, control?: ReturnType<Ui['Button']>, foldKey = 'fold-table') {
-  const { Box, Text } = look.ui
+  const { Box, Text, Button } = look.ui
+  // The desktop's grid carries its own copies: a column from its header, a row from its
+  // end, a link from under its cell. The terminal's grid is sized by the cell and keeps none.
+  const copy = look.surface === 'terminal' ? undefined : look.copy
+  const copyKey = foldKey.replace(/^fold/, 'copy')
+  const copyOf = (key: string, label: string, text: string, face = '⧉') =>
+    copy === undefined ? (
+      ''
+    ) : (
+      <Button key={`${copyKey}-${key}`} label={label} plain dimColor onPress={() => copy(text)}>
+        {face}
+      </Button>
+    )
   const rows = table.rows.slice(0, shownCount(look, foldKey, table.rows.length, FOLD_ROWS))
   const { palette } = look.skin
   const widths = columnWidths(table, maxWidth - 4, CELL_PAD * 2)
-  const natural = widths.reduce((sum, width) => sum + width + CELL_PAD * 2, 2)
+  const natural = widths.reduce((sum, width) => sum + width + CELL_PAD * 2, 2 + (copy === undefined ? 0 : ROW_COPY))
   const isFluid = natural > maxWidth * NATURAL_SHARE
   // A fluid column grows from nothing, padding included, so its share counts the padding
   // too: by text width alone a narrow column gets less than it needs, or no room at all.
@@ -353,7 +383,7 @@ export function tableRows(look: Look, table: Table, maxWidth: number, control?: 
     isFluid
       ? { width: 0, flexGrow: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 1 }
       : { width: (widths[i] ?? 0) + CELL_PAD * 2, flexShrink: 0 }
-  const row = (cells: readonly string[], isHeader: boolean, band: string | undefined) => (
+  const row = (cells: readonly string[], isHeader: boolean, band: string | undefined, at = 0) => (
     <Box flexDirection="row" {...(band === undefined ? {} : { backgroundColor: band })}>
       {cells.map((cell, i) => (
         <Box {...size(i)} flexDirection="column" paddingX={CELL_PAD} alignItems={JUSTIFY[table.align[i] ?? 'left']}>
@@ -363,6 +393,13 @@ export function tableRows(look: Look, table: Table, maxWidth: number, control?: 
                 {line}
               </Text>
             ))
+          ) : isHeader && copy !== undefined ? (
+            <Box flexDirection="row" gap={1}>
+              <Text color={palette.fg} bold wrap="wrap">
+                {cell.split(/\s+/).filter(Boolean).join(' ')}
+              </Text>
+              {copyOf(`col-${i}`, `Copy column ${plainCell(cell)}`, table.rows.map(each => plainCell(each[i] ?? '')).join('\n'))}
+            </Box>
           ) : (
             // The desktop's column is narrower than the width it reports and its font is
             // proportional, so lines wrapped by cell count would be cut: the app wraps it (#105).
@@ -370,8 +407,16 @@ export function tableRows(look: Look, table: Table, maxWidth: number, control?: 
               {cell.split(/\s+/).filter(Boolean).join(' ')}
             </Text>
           )}
+          {isHeader ? '' : linksOf(cell).map((link, n) => copyOf(`link-${at}-${i}${n === 0 ? '' : `-${n}`}`, `Copy ${link}`, link, '⧉ link'))}
         </Box>
       ))}
+      {copy === undefined ? (
+        ''
+      ) : (
+        <Box width={ROW_COPY} flexShrink={0} justifyContent="flex-end">
+          {isHeader ? '' : copyOf(`row-${at}`, `Copy row ${at + 1}`, cells.map(plainCell).join('\t'))}
+        </Box>
+      )}
     </Box>
   )
 
@@ -380,7 +425,7 @@ export function tableRows(look: Look, table: Table, maxWidth: number, control?: 
     look,
     <Box flexDirection="column" borderStyle="round" borderColor={palette.muted}>
       {row(table.header, true, palette.surface)}
-      {rows.map((cells, i) => row(cells, false, i % 2 === 1 ? palette.zebra : undefined))}
+      {rows.map((cells, i) => row(cells, false, i % 2 === 1 ? palette.zebra : undefined, i))}
     </Box>,
     { control, box: { marginY: fold === '' ? 1 : 0, ...(isFluid ? { width: '100%' } : { alignSelf: 'flex-start' }) } },
   )
@@ -609,7 +654,8 @@ function segmentRow(look: Look, segment: Segment, i: number, maxWidth: number, S
     )
   }
 
-  return Svg === undefined ? (
+  // Ghillie Suit: a skin with textTables keeps its tables as text; a phone still gets the card.
+  return Svg === undefined || (look.skin.textTables === true && look.surface !== 'mobile') ? (
     tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)
   ) : (
     tableCard(look, segment, Svg, maxWidth, `copy-${i}`)

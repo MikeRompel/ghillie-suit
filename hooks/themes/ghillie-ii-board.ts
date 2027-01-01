@@ -34,6 +34,7 @@ const skin: Skin = {
   spinner: SPINNER,
   done: DONE,
   desktopWords: true,
+  textTables: true,
 }
 
 export default skin
