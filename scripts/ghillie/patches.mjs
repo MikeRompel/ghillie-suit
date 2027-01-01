@@ -273,4 +273,17 @@ export const PATCHES = [
     from: "  }\n\n  return Svg === undefined ? (\n    tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)\n  ) : (",
     to: "  }\n\n  // Ghillie Suit: a skin with textTables keeps its tables as text; a phone still gets the card.\n  return Svg === undefined || (look.skin.textTables === true && look.surface !== 'mobile') ? (\n    tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)\n  ) : (",
   },
+  // CI tests the build we run.
+  {
+    file: '.github/workflows/ci.yml',
+    name: "ci runs on the latest build",
+    from: "        claude: ['2.1.288']\n        include:\n          - os: ubuntu-latest\n            claude: latest\n",
+    to: "        # Ghillie Suit: the build we use. 2.1.288 refuses a Button with both a label and an icon, which our copy buttons are.\n        claude: [latest]\n",
+  },
+  {
+    file: '.github/workflows/ci.yml',
+    name: "a failure on the latest build blocks",
+    from: "    # The latest build may change the plugin API before skins catches up; it reports, it does not block.\n    continue-on-error: ${{ matrix.claude == 'latest' }}\n",
+    to: "    # Ghillie Suit: the latest build is the only one we test, so a failure there blocks.\n    continue-on-error: false\n",
+  },
 ]
