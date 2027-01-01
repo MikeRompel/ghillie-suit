@@ -654,7 +654,8 @@ function segmentRow(look: Look, segment: Segment, i: number, maxWidth: number, S
     )
   }
 
-  return Svg === undefined ? (
+  // Ghillie Suit: a skin with textTables keeps its tables as text; a phone still gets the card.
+  return Svg === undefined || (look.skin.textTables === true && look.surface !== 'mobile') ? (
     tableRows(look, segment, maxWidth, tableControls(look, `copy-${i}`, segment), `fold-${i}`)
   ) : (
     tableCard(look, segment, Svg, maxWidth, `copy-${i}`)
